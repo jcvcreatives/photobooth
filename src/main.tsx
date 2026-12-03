@@ -39,12 +39,21 @@ try {
   // Ignore
 }
 
-const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v44';
+const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v45';
 
-// Immediately purge any stale v30 cache that may have stored dev-mode HTML without type="module"
+// Immediately purge any stale caches from previous versions so newly deployed updates take effect right away
 try {
   if (typeof window !== 'undefined' && 'caches' in window) {
-    window.caches.delete('jcv-kiosk-offline-v30').catch(() => {});
+    window.caches
+      .keys()
+      .then((keys) => {
+        keys.forEach((key) => {
+          if (key !== OFFLINE_CACHE_NAME) {
+            window.caches.delete(key).catch(() => {});
+          }
+        });
+      })
+      .catch(() => {});
   }
 } catch {
   // Ignore
@@ -101,7 +110,7 @@ export async function warmKioskOfflineCache(): Promise<number> {
     await Promise.all(
       Array.from(urlsToCache).map(async (url) => {
         try {
-          const res = await fetch(url, { credentials: 'same-origin' });
+          const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache' });
           if (res && (res.ok || res.type === 'opaque')) {
             await cache.put(url, res);
             cachedCount++;
@@ -128,12 +137,22 @@ try {
     'serviceWorker' in navigator &&
     (window.location.protocol === 'https:' || window.location.protocol === 'http:')
   ) {
+    const hadPreviousController = Boolean(navigator.serviceWorker.controller);
+    let hasReloadedForNewSw = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadPreviousController && !hasReloadedForNewSw) {
+        hasReloadedForNewSw = true;
+        window.location.reload();
+      }
+    });
+
     window.addEventListener('load', () => {
       if (navigator.onLine) {
         warmKioskOfflineCache().catch(() => {});
       }
       navigator.serviceWorker
-        .register('./sw.js', { scope: './' })
+        .register('./sw.js', { scope: './', updateViaCache: 'none' })
         .then((reg) => {
           reg.update().catch(() => {});
           if (navigator.onLine) {

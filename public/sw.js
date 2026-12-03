@@ -4,7 +4,7 @@
  * and the app has been force-closed in Android Recents.
  */
 
-const CACHE_NAME = 'jcv-kiosk-offline-v44';
+const CACHE_NAME = 'jcv-kiosk-offline-v45';
 
 const CORE_PRECACHE_URLS = [
   './',
@@ -51,7 +51,7 @@ self.addEventListener('activate', (event) => {
         const keys = await caches.keys();
         await Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME && key.startsWith('jcv-kiosk-offline-')) {
+            if (key !== CACHE_NAME) {
               return caches.delete(key);
             }
             return Promise.resolve(false);
@@ -66,6 +66,15 @@ self.addEventListener('activate', (event) => {
 });
 
 async function matchAnyCache(request) {
+  try {
+    const activeCache = await caches.open(CACHE_NAME);
+    const activeDirect = await activeCache.match(request);
+    if (activeDirect) return activeDirect;
+    const activeIgnoreSearch = await activeCache.match(request, { ignoreSearch: true });
+    if (activeIgnoreSearch) return activeIgnoreSearch;
+  } catch {
+    // Fall back to global caches.match
+  }
   const direct = await caches.match(request);
   if (direct) return direct;
   const ignoreSearch = await caches.match(request, { ignoreSearch: true });
@@ -123,8 +132,11 @@ self.addEventListener('fetch', (event) => {
         if (!isOffline) {
           try {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 1800);
-            const networkRes = await fetch(req, { signal: controller.signal });
+            const timer = setTimeout(() => controller.abort(), 4000);
+            const networkRes = await fetch(req, {
+              cache: 'no-cache',
+              signal: controller.signal,
+            });
             clearTimeout(timer);
             if (networkRes && networkRes.ok) {
               const cache = await caches.open(CACHE_NAME);

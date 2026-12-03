@@ -14,6 +14,7 @@ import {
 import { ScreenState, KioskTelemetry, RemoteKioskConfig } from '../types';
 import { soundEffects } from '../services/soundEffects';
 import { safeStorageGet, safeStorageSet } from '../services/storage';
+import { cameraStreamService } from '../services/cameraStreamService';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -30,6 +31,11 @@ interface KioskNavBarProps {
 
 let fullscreenRequestPendingUntil = 0;
 let authorizedFullscreenExitUntil = 0;
+let cameraPermissionSuspendActive = false;
+
+export function isCameraPermissionSuspendActive(): boolean {
+  return cameraPermissionSuspendActive;
+}
 
 export function isDocumentFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
@@ -37,9 +43,12 @@ export function isDocumentFullscreen(): boolean {
   return !!(
     doc.fullscreenElement ||
     doc.webkitFullscreenElement ||
+    doc.webkitCurrentFullScreenElement ||
     doc.mozFullScreenElement ||
     doc.msFullscreenElement ||
-    doc.webkitIsFullScreen
+    doc.webkitIsFullScreen ||
+    doc.fullScreen ||
+    doc.mozFullScreen
   );
 }
 
@@ -71,6 +80,9 @@ export function isStandaloneOrNativeApk(): boolean {
 export function enterBrowserFullscreenApi(_forceImmediate: boolean = false): void {
   try {
     if (typeof document === 'undefined') return;
+    // Do not enter HTML5 Fullscreen while the OS camera permission dialog is being displayed,
+    // because iPadOS/iOS hides the native getUserMedia permission alert behind HTML5 Fullscreen.
+    if (cameraPermissionSuspendActive || cameraStreamService.isAcquiringPermission()) return;
     // Never invoke HTML5 element.requestFullscreen() inside an already-fullscreen Android APK or installed standalone PWA,
     // because doing so causes Chromium to display a floating (X) exit button at the top of the screen.
     if (isStandaloneOrNativeApk() || isDocumentFullscreen()) return;
@@ -85,22 +97,38 @@ export function enterBrowserFullscreenApi(_forceImmediate: boolean = false): voi
     const rootEl = document.getElementById('root') as any;
     const el = docEl || bodyEl || rootEl;
 
+    const notifyFullscreenEntered = () => {
+      fullscreenRequestPendingUntil = 0;
+      authorizedFullscreenExitUntil = 0;
+      safeStorageSet('jcv_fullscreen_locked', 'true');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('jcv_native_fullscreen_entered'));
+      }
+    };
+
     const tryFallbackElementFullscreen = (targetEl: any) => {
       if (!targetEl) return;
       try {
         if (typeof targetEl.requestFullscreen === 'function') {
           const r = targetEl.requestFullscreen();
-          if (r && typeof r.catch === 'function') r.catch(() => {});
+          if (r && typeof r.then === 'function') {
+            r.then(notifyFullscreenEntered).catch(() => {});
+          }
         } else if (typeof targetEl.webkitRequestFullscreen === 'function') {
           targetEl.webkitRequestFullscreen();
+          window.setTimeout(notifyFullscreenEntered, 50);
         } else if (typeof targetEl.webkitRequestFullScreen === 'function') {
           targetEl.webkitRequestFullScreen();
+          window.setTimeout(notifyFullscreenEntered, 50);
         } else if (typeof targetEl.webkitEnterFullscreen === 'function') {
           targetEl.webkitEnterFullscreen();
+          window.setTimeout(notifyFullscreenEntered, 50);
         } else if (typeof targetEl.mozRequestFullScreen === 'function') {
           targetEl.mozRequestFullScreen();
+          window.setTimeout(notifyFullscreenEntered, 50);
         } else if (typeof targetEl.msRequestFullscreen === 'function') {
           targetEl.msRequestFullscreen();
+          window.setTimeout(notifyFullscreenEntered, 50);
         }
       } catch {
         // Ignore
@@ -119,7 +147,7 @@ export function enterBrowserFullscreenApi(_forceImmediate: boolean = false): voi
           if (reqResult && typeof reqResult.then === 'function') {
             reqResult
               .then(() => {
-                clearPending();
+                notifyFullscreenEntered();
                 try {
                   const nav = navigator as any;
                   if (nav?.keyboard && typeof nav.keyboard.lock === 'function') {
@@ -136,6 +164,8 @@ export function enterBrowserFullscreenApi(_forceImmediate: boolean = false): voi
                   tryFallbackElementFullscreen(bodyEl);
                 }
               });
+          } else {
+            window.setTimeout(notifyFullscreenEntered, 50);
           }
         } catch {
           clearPending();
@@ -195,11 +225,45 @@ export function exitBrowserFullscreenApi(): void {
   }
 }
 
+/**
+ * Temporarily exits HTML5 Fullscreen without triggering the jan27 password prompt
+ * when the browser needs to display the native OS camera permission alert (which iPadOS hides behind Fullscreen).
+ */
+export function suspendFullscreenForCameraPermission(): void {
+  cameraPermissionSuspendActive = true;
+  authorizedFullscreenExitUntil = Date.now() + 60000;
+  if (isDocumentFullscreen()) {
+    exitBrowserFullscreenApi();
+  }
+}
+
+/**
+ * Ends the temporary camera-permission suspension and re-locks Fullscreen.
+ */
+export function resumeFullscreenAfterCameraPermission(): void {
+  const wasSuspended = cameraPermissionSuspendActive;
+  cameraPermissionSuspendActive = false;
+  authorizedFullscreenExitUntil = 0;
+  if (wasSuspended) {
+    safeStorageSet('jcv_fullscreen_locked', 'true');
+    enterBrowserFullscreenApi(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('jcv_fullscreen_lock_changed', {
+          detail: { locked: true, hideMenu: true },
+        })
+      );
+    }
+  }
+}
+
 export function lockKioskFullscreen(hideMenu: boolean = true): void {
   authorizedFullscreenExitUntil = 0;
-  // Call enterBrowserFullscreenApi() FIRST while transient user gesture activation is completely fresh
-  enterBrowserFullscreenApi(true);
   safeStorageSet('jcv_fullscreen_locked', 'true');
+  // Call enterBrowserFullscreenApi() while transient user gesture activation is completely fresh
+  if (!cameraPermissionSuspendActive) {
+    enterBrowserFullscreenApi(true);
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('jcv_fullscreen_lock_changed', {
@@ -210,7 +274,8 @@ export function lockKioskFullscreen(hideMenu: boolean = true): void {
 }
 
 export function unlockKioskFullscreen(): void {
-  authorizedFullscreenExitUntil = Date.now() + 1500;
+  cameraPermissionSuspendActive = false;
+  authorizedFullscreenExitUntil = Date.now() + 2500;
   safeStorageSet('jcv_fullscreen_locked', 'false');
   exitBrowserFullscreenApi();
   if (typeof window !== 'undefined') {
@@ -311,20 +376,40 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
   }, [currentScreen, isNativeFullscreen]);
 
   // Auto-enter browser fullscreen on the VERY FIRST touch/tap/click anywhere on the website (works 100% offline).
-  // Once native fullscreen is active (or if running in standalone PWA / APK), this listener detaches completely
-  // so touches never re-trigger Chromium's floating (X) fullscreen overlay.
+  // Once native fullscreen is active (or if running in standalone PWA / APK, or while the jan27 password modal is open),
+  // this listener does not interfere.
   useEffect(() => {
-    if (!isMaximizedLocked || isNativeFullscreen || isStandaloneOrNativeApk()) return;
+    if (
+      !isMaximizedLocked ||
+      isNativeFullscreen ||
+      showExitPasswordModal ||
+      isStandaloneOrNativeApk()
+    ) {
+      return;
+    }
 
     const enforceFullscreenOnUserGesture = (e: Event) => {
+      if (cameraPermissionSuspendActive || cameraStreamService.isAcquiringPermission()) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (target && target.closest('[data-no-fullscreen-enforce="true"]')) {
         return;
       }
+      safeStorageSet('jcv_fullscreen_locked', 'true');
+      setIsTopMenuHidden(true);
+
+      // On the very first tap of the session, request camera permission BEFORE entering HTML5 Fullscreen
+      // so iPadOS Chrome / Safari displays the native "Allow camera" popup immediately in front of the user
+      // instead of hiding it behind the HTML5 Fullscreen window.
+      if (!cameraStreamService.hasLiveStream() && !cameraStreamService.hasAttemptedCameraInSession()) {
+        cameraStreamService.getOrStartStream('user').catch(() => {});
+        return;
+      }
+
       if (!isDocumentFullscreen()) {
         enterBrowserFullscreenApi(true);
       }
-      setIsTopMenuHidden(true);
     };
 
     window.addEventListener('touchend', enforceFullscreenOnUserGesture, {
@@ -358,7 +443,7 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
         capture: true,
       });
     };
-  }, [isMaximizedLocked, isNativeFullscreen]);
+  }, [isMaximizedLocked, isNativeFullscreen, showExitPasswordModal]);
 
   useEffect(() => {
     if (secretTapCount === 0) return;
@@ -409,18 +494,27 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       const wasActiveFs = wasNativeFullscreenRef.current;
       wasNativeFullscreenRef.current = activeFs;
       setIsNativeFullscreen(activeFs);
+
       if (activeFs) {
         setIsTopMenuHidden(true);
       } else if (wasActiveFs && !activeFs) {
-        // Check if this fullscreen exit was authorized via jan27 password
-        const isAuthorized =
-          Date.now() < authorizedFullscreenExitUntil ||
-          safeStorageGet('jcv_fullscreen_locked') === 'false';
+        if (cameraPermissionSuspendActive) {
+          // Temporarily dropped out of HTML5 Fullscreen so iPadOS/iOS can render the native camera permission alert.
+          // Keep the top menu hidden and do not show the jan27 password modal.
+          setIsTopMenuHidden(true);
+          setIsMaximizedLocked(true);
+          return;
+        }
+
+        // Only authorized if unlockKioskFullscreen() was explicitly called after verifying the jan27 password
+        const isAuthorized = Date.now() < authorizedFullscreenExitUntil;
         if (isAuthorized) {
           setIsTopMenuHidden(false);
           setIsMaximizedLocked(false);
         } else {
-          // Guest pressed the browser's (X) button or Escape key while in fullscreen — require jan27 password!
+          // User pressed the browser's (X) button, swiped down, or pressed Escape while in Full Screen:
+          // Require the jan27 password before unlocking!
+          safeStorageSet('jcv_fullscreen_locked', 'true');
           setIsTopMenuHidden(true);
           setIsMaximizedLocked(true);
           setExitPasswordInput('');
@@ -429,19 +523,51 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
         }
       }
     };
+
+    const handleNativeFsEntered = () => {
+      if (isDocumentFullscreen()) {
+        wasNativeFullscreenRef.current = true;
+        setIsNativeFullscreen(true);
+        setIsTopMenuHidden(true);
+      }
+    };
+
     fsChange();
+    const docEl = document.documentElement;
     document.addEventListener('fullscreenchange', fsChange);
     document.addEventListener('webkitfullscreenchange', fsChange);
+    document.addEventListener('webkitendfullscreen', fsChange);
     document.addEventListener('mozfullscreenchange', fsChange);
     document.addEventListener('MSFullscreenChange', fsChange);
+    docEl?.addEventListener('fullscreenchange', fsChange);
+    docEl?.addEventListener('webkitfullscreenchange', fsChange);
+    docEl?.addEventListener('webkitendfullscreen', fsChange);
+    window.addEventListener('webkitfullscreenchange', fsChange);
+    window.addEventListener('webkitendfullscreen', fsChange);
+    window.addEventListener('resize', fsChange);
+    window.visualViewport?.addEventListener('resize', fsChange);
+    window.addEventListener('jcv_native_fullscreen_entered', handleNativeFsEntered);
+
+    // Lightweight 250ms poll ensures iPadOS Chrome / WKWebView transitions are caught even if WebKit omits the DOM event
+    const fsPollInterval = window.setInterval(fsChange, 250);
 
     return () => {
+      window.clearInterval(fsPollInterval);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       document.removeEventListener('fullscreenchange', fsChange);
       document.removeEventListener('webkitfullscreenchange', fsChange);
+      document.removeEventListener('webkitendfullscreen', fsChange);
       document.removeEventListener('mozfullscreenchange', fsChange);
       document.removeEventListener('MSFullscreenChange', fsChange);
+      docEl?.removeEventListener('fullscreenchange', fsChange);
+      docEl?.removeEventListener('webkitfullscreenchange', fsChange);
+      docEl?.removeEventListener('webkitendfullscreen', fsChange);
+      window.removeEventListener('webkitfullscreenchange', fsChange);
+      window.removeEventListener('webkitendfullscreen', fsChange);
+      window.removeEventListener('resize', fsChange);
+      window.visualViewport?.removeEventListener('resize', fsChange);
+      window.removeEventListener('jcv_native_fullscreen_entered', handleNativeFsEntered);
     };
   }, []);
 
@@ -465,7 +591,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       soundEffects.playTap();
       setExitPasswordError(true);
       setExitPasswordInput('');
-      enterBrowserFullscreenApi(true);
     }
   };
 

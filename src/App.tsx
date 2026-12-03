@@ -233,6 +233,9 @@ export default function App() {
 
   // Handler: Start Session from Attract screen
   const handleStartSession = React.useCallback(() => {
+    if (!cameraStreamService.hasLiveStream('user')) {
+      cameraStreamService.getOrStartStream('user').catch(() => {});
+    }
     if (config.autoFullscreenLock !== false) {
       lockKioskFullscreen(true);
     }

@@ -18,6 +18,11 @@
  */
 
 import { safeStorageGet, safeStorageSet } from './storage';
+import {
+  isDocumentFullscreen,
+  suspendFullscreenForCameraPermission,
+  resumeFullscreenAfterCameraPermission,
+} from '../components/KioskNavBar';
 
 const CAMERA_PERMISSION_STORAGE_KEY = 'jcv_camera_always_allowed';
 const CAMERA_DEVICE_ID_STORAGE_KEY = 'jcv_preferred_camera_device_id';
@@ -26,6 +31,22 @@ class CameraStreamService {
   private activeStream: MediaStream | null = null;
   private currentFacingMode: 'user' | 'environment' = 'user';
   private pendingPromise: Promise<MediaStream | null> | null = null;
+  private acquiringPermission: boolean = false;
+  private sessionCameraAttempted: boolean = false;
+
+  /**
+   * Returns true while getUserMedia is actively waiting for OS/browser camera permission.
+   */
+  public isAcquiringPermission(): boolean {
+    return this.acquiringPermission;
+  }
+
+  /**
+   * Returns true once camera acquisition has been completed at least once in this session.
+   */
+  public hasAttemptedCameraInSession(): boolean {
+    return this.sessionCameraAttempted || this.hasLiveStream();
+  }
 
   /**
    * Returns true if the current cached stream has at least one active, live video track.
@@ -68,6 +89,7 @@ class CameraStreamService {
     facingMode: 'user' | 'environment' = 'user'
   ): Promise<MediaStream | null> {
     if (this.hasLiveStream(facingMode)) {
+      this.sessionCameraAttempted = true;
       return this.activeStream;
     }
 
@@ -85,11 +107,26 @@ class CameraStreamService {
     }
 
     this.currentFacingMode = facingMode;
+    this.acquiringPermission = true;
 
     this.pendingPromise = (async () => {
+      let permissionFullscreenTimer: number | null = null;
       try {
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+          this.sessionCameraAttempted = true;
           return null;
+        }
+
+        // On iPadOS Chrome / iOS Safari (and mobile browsers), the native OS "Allow camera" alert
+        // is hidden behind HTML5 Fullscreen if getUserMedia is invoked while Fullscreen is active.
+        // If getUserMedia does not resolve within 80ms while in Fullscreen (meaning the OS permission dialog is pending),
+        // temporarily exit HTML5 Fullscreen (without triggering the jan27 password modal) so the permission prompt is visible.
+        if (typeof window !== 'undefined' && isDocumentFullscreen()) {
+          permissionFullscreenTimer = window.setTimeout(() => {
+            if (this.acquiringPermission && isDocumentFullscreen()) {
+              suspendFullscreenForCameraPermission();
+            }
+          }, 80);
         }
 
         const savedDeviceId =
@@ -147,7 +184,13 @@ class CameraStreamService {
       } catch {
         return null;
       } finally {
+        if (permissionFullscreenTimer !== null && typeof window !== 'undefined') {
+          window.clearTimeout(permissionFullscreenTimer);
+        }
+        this.acquiringPermission = false;
+        this.sessionCameraAttempted = true;
         this.pendingPromise = null;
+        resumeFullscreenAfterCameraPermission();
       }
     })();
 
