@@ -27,7 +27,6 @@ import { decodeOfflinePhotoFromLocation } from './services/offlineQrTransfer';
 import {
   KioskNavBar,
   lockKioskFullscreen,
-  unlockKioskFullscreen,
 } from './components/KioskNavBar';
 import { AttractScreen } from './components/AttractScreen';
 import { PaymentModal } from './components/PaymentModal';
@@ -344,7 +343,6 @@ export default function App() {
         telemetry={telemetry}
         config={config}
         onRequestAdmin={() => {
-          unlockKioskFullscreen();
           setShowAdminModal(true);
         }}
       />
@@ -357,7 +355,6 @@ export default function App() {
             config={config}
             onStartSession={handleStartSession}
             onSecretAdminTap={() => {
-              unlockKioskFullscreen();
               setShowAdminModal(true);
             }}
           />
@@ -370,7 +367,6 @@ export default function App() {
             onPaymentSuccess={handlePaymentSuccess}
             onCancel={handleResetToAttract}
             onSecretAdminTap={() => {
-              unlockKioskFullscreen();
               setShowAdminModal(true);
             }}
           />
@@ -394,7 +390,6 @@ export default function App() {
             onContinue={() => setCurrentScreen('capture')}
             onBack={handleResetToAttract}
             onSecretAdminTap={() => {
-              unlockKioskFullscreen();
               setShowAdminModal(true);
             }}
           />
@@ -408,7 +403,6 @@ export default function App() {
             onCapturesComplete={handleCapturesComplete}
             onCancel={() => setCurrentScreen('frame_select')}
             onSecretAdminTap={() => {
-              unlockKioskFullscreen();
               setShowAdminModal(true);
             }}
           />
@@ -428,7 +422,6 @@ export default function App() {
             onFinalized={handlePhotostripFinalized}
             onRetake={handleRetakeFromEditor}
             onSecretAdminTap={() => {
-              unlockKioskFullscreen();
               setShowAdminModal(true);
             }}
           />
@@ -444,7 +437,6 @@ export default function App() {
             onDone={handleResetToAttract}
             onOpenMobileShareModal={() => setShowMobileShareModal(true)}
             onSecretAdminTap={() => {
-              unlockKioskFullscreen();
               setShowAdminModal(true);
             }}
           />

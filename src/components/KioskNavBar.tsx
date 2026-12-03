@@ -7,10 +7,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Sliders,
   Maximize,
-  Minimize,
   Download,
   Lock,
-  ChevronUp,
+  AlertCircle,
 } from 'lucide-react';
 import { ScreenState, KioskTelemetry, RemoteKioskConfig } from '../types';
 import { soundEffects } from '../services/soundEffects';
@@ -30,6 +29,7 @@ interface KioskNavBarProps {
 }
 
 let fullscreenRequestPendingUntil = 0;
+let authorizedFullscreenExitUntil = 0;
 
 export function isDocumentFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
@@ -196,6 +196,7 @@ export function exitBrowserFullscreenApi(): void {
 }
 
 export function lockKioskFullscreen(hideMenu: boolean = true): void {
+  authorizedFullscreenExitUntil = 0;
   // Call enterBrowserFullscreenApi() FIRST while transient user gesture activation is completely fresh
   enterBrowserFullscreenApi(true);
   safeStorageSet('jcv_fullscreen_locked', 'true');
@@ -209,6 +210,7 @@ export function lockKioskFullscreen(hideMenu: boolean = true): void {
 }
 
 export function unlockKioskFullscreen(): void {
+  authorizedFullscreenExitUntil = Date.now() + 1500;
   safeStorageSet('jcv_fullscreen_locked', 'false');
   exitBrowserFullscreenApi();
   if (typeof window !== 'undefined') {
@@ -243,6 +245,9 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
   const [secretTapCount, setSecretTapCount] = useState(0);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
+  const [showExitPasswordModal, setShowExitPasswordModal] = useState(false);
+  const [exitPasswordInput, setExitPasswordInput] = useState('');
+  const [exitPasswordError, setExitPasswordError] = useState(false);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const lastButtonActionTsRef = useRef<number>(0);
@@ -366,7 +371,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         soundEffects.playTap();
-        unlockKioskFullscreen();
         onRequestAdmin();
       }
     };
@@ -408,8 +412,21 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       if (activeFs) {
         setIsTopMenuHidden(true);
       } else if (wasActiveFs && !activeFs) {
-        // User exited native browser fullscreen (e.g. via Android Back/Swipe); show top bar with Full Screen button
-        setIsTopMenuHidden(false);
+        // Check if this fullscreen exit was authorized via jan27 password
+        const isAuthorized =
+          Date.now() < authorizedFullscreenExitUntil ||
+          safeStorageGet('jcv_fullscreen_locked') === 'false';
+        if (isAuthorized) {
+          setIsTopMenuHidden(false);
+          setIsMaximizedLocked(false);
+        } else {
+          // Guest pressed the browser's (X) button or Escape key while in fullscreen — require jan27 password!
+          setIsTopMenuHidden(true);
+          setIsMaximizedLocked(true);
+          setExitPasswordInput('');
+          setExitPasswordError(false);
+          setShowExitPasswordModal(true);
+        }
       }
     };
     fsChange();
@@ -427,6 +444,40 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       document.removeEventListener('MSFullscreenChange', fsChange);
     };
   }, []);
+
+  const isExitPasswordValid = (val: string): boolean => {
+    const normalized = val.trim().toLowerCase();
+    const configured = (config.passcodeAdminPin || 'jan27').trim().toLowerCase();
+    return normalized === 'jan27' || normalized === configured;
+  };
+
+  const handleConfirmExitFullscreenPassword = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (isExitPasswordValid(exitPasswordInput)) {
+      soundEffects.playSuccessChime();
+      setShowExitPasswordModal(false);
+      setExitPasswordInput('');
+      setExitPasswordError(false);
+      unlockKioskFullscreen();
+      setIsMaximizedLocked(false);
+      setIsTopMenuHidden(false);
+    } else {
+      soundEffects.playTap();
+      setExitPasswordError(true);
+      setExitPasswordInput('');
+      enterBrowserFullscreenApi(true);
+    }
+  };
+
+  const handleCancelExitFullscreen = () => {
+    soundEffects.playTap();
+    setShowExitPasswordModal(false);
+    setExitPasswordInput('');
+    setExitPasswordError(false);
+    setIsMaximizedLocked(true);
+    setIsTopMenuHidden(true);
+    lockKioskFullscreen(true);
+  };
 
   const handleInstallApp = async () => {
     soundEffects.playTap();
@@ -461,11 +512,11 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       return;
     }
 
-    // Otherwise, exit fullscreen and unlock
-    unlockKioskFullscreen();
-    setIsMaximizedLocked(false);
-    setIsTopMenuHidden(false);
+    // Otherwise require jan27 password before exiting fullscreen
     soundEffects.playTap();
+    setExitPasswordInput('');
+    setExitPasswordError(false);
+    setShowExitPasswordModal(true);
   };
 
   const handleLogoSecretTap = () => {
@@ -473,7 +524,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     const next = secretTapCount + 1;
     if (next >= 4) {
       setSecretTapCount(0);
-      unlockKioskFullscreen();
       onRequestAdmin();
       return;
     }
@@ -546,7 +596,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
                 data-no-fullscreen-enforce="true"
                 onClick={() => {
                   soundEffects.playTap();
-                  unlockKioskFullscreen();
                   onRequestAdmin();
                 }}
                 title="Admin Settings & Kiosk Diagnostics"
@@ -562,6 +611,79 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
             )}
           </div>
         </header>
+      )}
+
+      {/* Password Gate Modal (jan27) when X button is pressed in Full Screen */}
+      {showExitPasswordModal && (
+        <div
+          data-no-fullscreen-enforce="true"
+          onClick={handleCancelExitFullscreen}
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 select-none animate-fadeIn"
+        >
+          <form
+            data-no-fullscreen-enforce="true"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleConfirmExitFullscreenPassword}
+            className="w-full max-w-sm bg-white border border-zinc-200 rounded-2xl p-6 shadow-2xl flex flex-col items-center text-center text-zinc-900"
+          >
+            <div className="w-12 h-12 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-900 flex items-center justify-center mb-4">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h2 className="text-lg font-bold text-zinc-900 mb-1">Full Screen Locked</h2>
+            <p className="text-xs text-zinc-500 mb-5">
+              Enter password to exit full screen mode
+            </p>
+
+            <input
+              type="password"
+              data-no-fullscreen-enforce="true"
+              value={exitPasswordInput}
+              onChange={(e) => {
+                const val = e.target.value;
+                setExitPasswordInput(val);
+                setExitPasswordError(false);
+                if (isExitPasswordValid(val)) {
+                  soundEffects.playSuccessChime();
+                  setShowExitPasswordModal(false);
+                  setExitPasswordInput('');
+                  setExitPasswordError(false);
+                  unlockKioskFullscreen();
+                  setIsMaximizedLocked(false);
+                  setIsTopMenuHidden(false);
+                }
+              }}
+              placeholder="Enter password..."
+              autoFocus
+              autoComplete="off"
+              className="w-full h-11 px-4 bg-zinc-50 border border-zinc-200 focus:border-zinc-900 focus:outline-none rounded-xl text-center tracking-widest text-base font-mono text-zinc-900 placeholder:text-zinc-400 placeholder:tracking-normal placeholder:text-xs mb-4"
+            />
+
+            {exitPasswordError && (
+              <div className="text-xs text-red-700 font-semibold mb-3 flex items-center gap-1 bg-red-50 border border-red-200 px-3 py-1.5 rounded-lg">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Incorrect password. Full screen remains locked.</span>
+              </div>
+            )}
+
+            <div className="w-full flex gap-2 mb-3">
+              <button
+                type="button"
+                data-no-fullscreen-enforce="true"
+                onClick={handleCancelExitFullscreen}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-semibold text-xs transition cursor-pointer"
+              >
+                Stay Full Screen
+              </button>
+              <button
+                type="submit"
+                data-no-fullscreen-enforce="true"
+                className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs active:scale-98 transition cursor-pointer"
+              >
+                Unlock
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </>
   );

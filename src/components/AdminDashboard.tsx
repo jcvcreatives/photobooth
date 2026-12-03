@@ -431,6 +431,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (isPinValid(pinInput)) {
       setIsAuthenticated(true);
       setPinError(false);
+      unlockKioskFullscreen();
       soundEffects.playSuccessChime();
     } else {
       setPinError(true);
@@ -1254,8 +1255,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // PIN Lock Authentication Modal
   if (!isAuthenticated) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 select-none">
+      <div
+        data-no-fullscreen-enforce="true"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 select-none"
+      >
         <form
+          data-no-fullscreen-enforce="true"
           onSubmit={handlePinSubmit}
           className="w-full max-w-sm bg-white border border-zinc-200 rounded-2xl p-6 shadow-xl flex flex-col items-center text-center text-zinc-900"
         >
@@ -1267,6 +1272,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <input
             type="password"
+            data-no-fullscreen-enforce="true"
             value={pinInput}
             onChange={(e) => {
               const val = e.target.value;
@@ -1274,6 +1280,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               setPinError(false);
               if (isPinValid(val)) {
                 setIsAuthenticated(true);
+                unlockKioskFullscreen();
                 soundEffects.playSuccessChime();
               }
             }}
@@ -1293,6 +1300,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="w-full flex gap-2 mb-4">
             <button
               type="button"
+              data-no-fullscreen-enforce="true"
               onClick={() => {
                 soundEffects.playTap();
                 setPinInput('');
@@ -1304,6 +1312,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
             <button
               type="submit"
+              data-no-fullscreen-enforce="true"
               className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs active:scale-98 transition cursor-pointer"
             >
               Unlock
@@ -1312,8 +1321,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <button
             type="button"
+            data-no-fullscreen-enforce="true"
             onClick={() => {
               soundEffects.playTap();
+              lockKioskFullscreen(true);
               onClose();
             }}
             className="text-xs text-zinc-500 hover:text-zinc-900 cursor-pointer"
