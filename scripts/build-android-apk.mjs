@@ -11,6 +11,7 @@ const workDir = path.join(rootDir, '.apk_build');
 const keyDir = path.join(rootDir, 'scripts', '.keystore');
 
 function isUnusedChatAttachment(fileName) {
+  if (fileName === 'IMG_4793_63eac0b0.jpeg') return false;
   return (
     fileName.endsWith('.apk') ||
     fileName.endsWith('.mov') ||

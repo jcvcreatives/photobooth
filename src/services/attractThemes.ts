@@ -4,6 +4,7 @@
  */
 
 import { safeStorageGet, safeStorageSet } from './storage';
+import { ATENEO_FIESTA_2026_DATA_URL } from './ateneoFiestaArt';
 
 export type AttractOccasionId =
   | 'gobble_haus'
@@ -105,7 +106,9 @@ export interface AttractOccasionTheme {
   brandIconBgClass: string;
   brandSubtitleText: string;
 
-  // Center Hero Typography
+  // Center Hero Typography & Top Event Emblem Photo
+  heroTopPhotoUrl?: string;
+  heroTopPhotoAlt?: string;
   heroTitle: string;
   heroTitleClass: string;
   heroSubtitle: string;
@@ -303,6 +306,8 @@ export const ATTRACT_OCCASION_THEMES: AttractOccasionTheme[] = [
     brandCardClass: 'bg-[#fffcf7] border-[#d9a05b] text-[#2c1a0e] shadow-sm',
     brandIconBgClass: 'bg-gradient-to-tr from-[#c67d30] to-[#f59e0b] text-white border-[#fde68a] shadow-amber-500/30',
     brandSubtitleText: 'JCVcreatives Photobooth',
+    heroTopPhotoUrl: ATENEO_FIESTA_2026_DATA_URL,
+    heroTopPhotoAlt: 'Ateneo Fiesta 2026',
     heroTitle: 'Gobble Haus',
     heroTitleClass: 'text-[#2c1a0e] font-black tracking-tight drop-shadow-[0_2px_0_rgba(255,255,255,0.8)]',
     heroSubtitle: 'JCVcreatives Photobooth • Rice Box Kitchen',

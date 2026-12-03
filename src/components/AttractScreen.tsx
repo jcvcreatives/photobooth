@@ -16,6 +16,7 @@ import {
   getActiveAttractThemeId,
   getAttractThemeById,
 } from '../services/attractThemes';
+import { ATENEO_FIESTA_2026_DATA_URL } from '../services/ateneoFiestaArt';
 
 interface AttractScreenProps {
   config: RemoteKioskConfig;
@@ -39,6 +40,7 @@ export const sanitizeStoredAttractPhotos = (photos: unknown): string[] => {
 
 export const resolveStickerAssetUrl = (url: string): string => {
   if (!url) return '';
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url;
   // Never append query strings (?v=...) because Android WebView AssetManager (file:///android_asset/)
   // fails to resolve local APK file assets when a query parameter is attached.
   const cleanUrl = url.split('?')[0];
@@ -789,6 +791,24 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
           const bobY = Math.sin(now / 420) * 4.5;
           ctaEl.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0)`;
         }
+
+        // 4. Animate the Top Hero Emblem Crest ([data-js-hero-crest="1"]) & Holographic Sheen ([data-js-crest-sheen="1"])
+        const crestEl = root.querySelector<HTMLElement>('[data-js-hero-crest="1"]');
+        if (crestEl) {
+          const floatY = Math.sin(now / 480) * 6.5;
+          const swayX = Math.cos(now / 720) * 3.2;
+          const tiltDeg = Math.sin(now / 680) * 3.8;
+          const pulseScale = 1 + Math.sin(now / 540) * 0.04;
+          crestEl.style.transform = `translate3d(${swayX.toFixed(2)}px, ${floatY.toFixed(2)}px, 0) rotate3d(0, 0, 1, ${tiltDeg.toFixed(2)}deg) scale3d(${pulseScale.toFixed(3)}, ${pulseScale.toFixed(3)}, 1)`;
+        }
+
+        const sheenEl = root.querySelector<HTMLElement>('[data-js-crest-sheen="1"]');
+        if (sheenEl) {
+          // Sweeps from -140% to +240% every 3.4s with a brief pause
+          const cycle = (now % 3400) / 3400;
+          const sweepPct = cycle < 0.65 ? -140 + (cycle / 0.65) * 380 : 240;
+          sheenEl.style.transform = `translate3d(${sweepPct.toFixed(1)}%, 0, 0) skewX(-24deg)`;
+        }
       }
 
       rafId = requestAnimationFrame(animateFrame);
@@ -891,13 +911,79 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
       />
 
       {/* Hero Visual Area: Occasion Envelope with Fan-out Photostrips */}
-      <div className="my-auto z-10 flex flex-col items-center text-center max-w-md w-full py-4">
+      <div className="my-auto z-10 flex flex-col items-center text-center max-w-md w-full py-2">
         {/* Title branding lockup (4 rapid taps unlocks to minimize & opens Admin) */}
         <div
           data-no-fullscreen-enforce="true"
           onClick={handleLogoTap}
-          className="mb-2 text-center cursor-pointer"
+          className="mb-1.5 flex flex-col items-center text-center cursor-pointer"
         >
+          {theme.heroTopPhotoUrl && (
+            <div className="relative mb-3.5 sm:mb-4 flex flex-col items-center justify-center">
+              {/* Soft multi-color festive glow behind the moving crest */}
+              <div className="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-[#f59e0b]/35 via-[#38bdf8]/30 to-[#a855f7]/35 blur-md pointer-events-none" />
+
+              {/* 60fps Choreographed Floating, Swaying & Breathing Collector Crest */}
+              <div
+                data-js-hero-crest="1"
+                style={{
+                  animation: 'none',
+                  willChange: 'transform',
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                }}
+                className="relative flex flex-col items-center"
+              >
+                {/* Orbiting Corner Festive Sparkle Badges */}
+                <span
+                  data-js-sticker="1"
+                  data-anim="twinkle_shine"
+                  data-delay="0"
+                  data-duration="2400"
+                  style={{ animation: 'none', willChange: 'transform' }}
+                  className="absolute -top-2.5 -left-3 text-base sm:text-lg z-20 pointer-events-none select-none"
+                >
+                  ✨
+                </span>
+                <span
+                  data-js-sticker="1"
+                  data-anim="twinkle_shine"
+                  data-delay="800"
+                  data-duration="2600"
+                  style={{ animation: 'none', willChange: 'transform' }}
+                  className="absolute -top-2.5 -right-3 text-base sm:text-lg z-20 pointer-events-none select-none"
+                >
+                  🎉
+                </span>
+
+                {/* Double-Bordered Gold & Espresso Medallion Frame */}
+                <div className="relative w-28 h-28 sm:w-34 sm:h-34 md:w-38 md:h-38 rounded-2xl sm:rounded-3xl bg-white p-1.5 border-2 border-[#2c1a0e] ring-3 ring-[#fbbf24] shadow-[0_6px_0_#2c1a0e,0_16px_32px_rgba(44,26,14,0.22)] overflow-hidden flex items-center justify-center">
+                  <img
+                    src={resolveStickerAssetUrl(theme.heroTopPhotoUrl)}
+                    alt={theme.heroTopPhotoAlt || theme.heroTitle}
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallback) {
+                        img.dataset.fallback = '1';
+                        img.src = ATENEO_FIESTA_2026_DATA_URL;
+                      }
+                    }}
+                    className="w-full h-full object-cover rounded-xl sm:rounded-2xl select-none pointer-events-none"
+                  />
+
+                  {/* Holographic Diagonal Shimmer Sweep */}
+                  <div
+                    data-js-crest-sheen="1"
+                    style={{
+                      willChange: 'transform',
+                      transform: 'translate3d(-140%, 0, 0) skewX(-24deg)',
+                    }}
+                    className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent pointer-events-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
           <h1
             className={`text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight mb-1 ${theme.heroTitleClass}`}
           >
@@ -911,7 +997,7 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
         {/* Realistic Envelope & Shuffling Photostrips Centerpiece */}
         <div
           onClick={handleStripTap}
-          className="relative my-4 w-72 sm:w-80 h-72 sm:h-80 flex items-center justify-center cursor-pointer group"
+          className="relative my-2.5 sm:my-3.5 w-72 sm:w-80 h-68 sm:h-76 flex items-center justify-center cursor-pointer group"
           title="Tap to shuffle strips"
         >
           {/* Strip 1: Left 2-cut Photostrip (IMG_3042 + IMG_3043 together in one strip) */}
