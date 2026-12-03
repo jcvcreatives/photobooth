@@ -18,6 +18,7 @@ import {
 import { FrameLayoutType, PhotoFilterType } from '../types';
 import { soundEffects } from '../services/soundEffects';
 import { cameraStreamService } from '../services/cameraStreamService';
+import { getLayoutCaptureResolution } from '../services/frameTemplates';
 
 interface CaptureBoothProps {
   layout: FrameLayoutType;
@@ -78,10 +79,49 @@ export const CaptureBooth: React.FC<CaptureBoothProps> = ({
   const [logoTapCount, setLogoTapCount] = useState(0);
 
   const currentPose = POSE_PROMPTS[currentShotIndex % POSE_PROMPTS.length];
+  const captureSpec = getLayoutCaptureResolution(layout);
+  const slotAspect = captureSpec.aspectRatio;
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const viewfinderRef = useRef<HTMLDivElement | null>(null);
+  const [viewfinderSize, setViewfinderSize] = useState<{ width: number; height: number } | null>(
+    null
+  );
   const zoomHudTimeoutRef = useRef<number | null>(null);
+
+  // Keep the live camera viewfinder locked to the exact printout photo slot aspect ratio
+  // so 100% of the people visible inside the camera frame during capture appear in the printout.
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl) return;
+
+    const updateViewfinderSize = () => {
+      const rect = stageEl.getBoundingClientRect();
+      const availW = Math.max(160, rect.width);
+      const availH = Math.max(160, rect.height);
+      let boxW = availW;
+      let boxH = boxW / slotAspect;
+      if (boxH > availH) {
+        boxH = availH;
+        boxW = boxH * slotAspect;
+      }
+      setViewfinderSize({
+        width: Math.floor(boxW),
+        height: Math.floor(boxH),
+      });
+    };
+
+    updateViewfinderSize();
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateViewfinderSize) : null;
+    ro?.observe(stageEl);
+    window.addEventListener('resize', updateViewfinderSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateViewfinderSize);
+    };
+  }, [slotAspect]);
 
   // Multi-pointer tracking for pinch-to-zoom & framing pan
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -361,12 +401,11 @@ export const CaptureBooth: React.FC<CaptureBoothProps> = ({
     }
 
     let dataUrl = '';
+    const { width: targetW, height: targetH } = getLayoutCaptureResolution(layout);
 
     if (isCameraActive && videoRef.current && videoRef.current.videoWidth) {
       const video = videoRef.current;
       const canvas = document.createElement('canvas');
-      const targetW = 800;
-      const targetH = 600;
       canvas.width = targetW;
       canvas.height = targetH;
       const ctx = canvas.getContext('2d');
@@ -391,45 +430,47 @@ export const CaptureBooth: React.FC<CaptureBoothProps> = ({
         dataUrl = canvas.toDataURL('image/jpeg', 0.94);
       }
     } else {
-      // High-quality artistic fallback canvas (also respects pinch-to-zoom & pan framing)
+      // High-quality artistic fallback canvas matching the exact printout slot aspect ratio
       const canvas = document.createElement('canvas');
-      canvas.width = 800;
-      canvas.height = 600;
+      canvas.width = targetW;
+      canvas.height = targetH;
       const ctx = canvas.getContext('2d')!;
+      const cx = targetW / 2;
+      const cy = targetH / 2;
 
       const hue = (currentShotIndex * 50 + 20) % 360;
       ctx.fillStyle = `hsl(${hue}, 20%, 93%)`;
-      ctx.fillRect(0, 0, 800, 600);
+      ctx.fillRect(0, 0, targetW, targetH);
 
       ctx.save();
-      ctx.translate(400 + panOffset.x * 800, 300 + panOffset.y * 600);
+      ctx.translate(cx + panOffset.x * targetW, cy + panOffset.y * targetH);
       ctx.scale(isMirrored ? -zoomLevel : zoomLevel, zoomLevel);
-      ctx.translate(-400, -300);
+      ctx.translate(-cx, -cy);
 
       // Face silhouette
       ctx.fillStyle = '#f1c27d';
       ctx.beginPath();
-      ctx.arc(400, 230, 105, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 50, 105, 0, Math.PI * 2);
       ctx.fill();
 
       // Eyes
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(360, 210, 10, 0, Math.PI * 2);
-      ctx.arc(440, 210, 10, 0, Math.PI * 2);
+      ctx.arc(cx - 40, cy - 70, 10, 0, Math.PI * 2);
+      ctx.arc(cx + 40, cy - 70, 10, 0, Math.PI * 2);
       ctx.fill();
 
       // Smile
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.arc(400, 245, 48, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.arc(cx, cy - 35, 48, 0.1 * Math.PI, 0.9 * Math.PI);
       ctx.stroke();
 
       ctx.fillStyle = '#0f172a';
       ctx.font = 'bold 22px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`PHOTO ${currentShotIndex + 1}`, 400, 480);
+      ctx.fillText(`PHOTO ${currentShotIndex + 1}`, cx, cy + 160);
       ctx.restore();
 
       dataUrl = canvas.toDataURL('image/jpeg', 0.92);
@@ -544,99 +585,109 @@ export const CaptureBooth: React.FC<CaptureBoothProps> = ({
         </div>
       </div>
 
-      {/* Expanded Full-Size Camera Viewfinder with Pinch-to-Zoom & Pan Framing */}
+      {/* Camera Viewfinder Stage Locked to Exact Printout Slot Aspect Ratio */}
       <div
-        ref={viewfinderRef}
-        onPointerDown={handleViewfinderPointerDown}
-        onPointerMove={handleViewfinderPointerMove}
-        onPointerUp={handleViewfinderPointerEnd}
-        onPointerCancel={handleViewfinderPointerEnd}
-        style={{ touchAction: 'none' }}
-        className={`relative flex-1 w-full min-h-0 rounded-3xl overflow-hidden bg-zinc-900 border border-zinc-200 shadow-lg flex items-center justify-center ${
-          zoomLevel > 1.01 ? 'cursor-grab active:cursor-grabbing' : ''
-        }`}
+        ref={stageRef}
+        className="relative flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden"
       >
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
+        <div
+          ref={viewfinderRef}
+          onPointerDown={handleViewfinderPointerDown}
+          onPointerMove={handleViewfinderPointerMove}
+          onPointerUp={handleViewfinderPointerEnd}
+          onPointerCancel={handleViewfinderPointerEnd}
           style={{
-            transform: `translate3d(${panOffset.x * 100}%, ${panOffset.y * 100}%, 0) scaleX(${
-              isMirrored ? -zoomLevel : zoomLevel
-            }) scaleY(${zoomLevel})`,
-            filter: `brightness(${brightness}%)`,
+            touchAction: 'none',
+            width: viewfinderSize ? `${viewfinderSize.width}px` : '100%',
+            height: viewfinderSize ? `${viewfinderSize.height}px` : '100%',
+            aspectRatio: `${captureSpec.slotWidth} / ${captureSpec.slotHeight}`,
           }}
-          className={`w-full h-full object-cover ${
-            isGestureActive ? 'transition-none' : 'transition-transform duration-150 ease-out'
+          className={`relative rounded-3xl overflow-hidden bg-zinc-900 border-2 border-zinc-300 shadow-lg flex items-center justify-center ${
+            zoomLevel > 1.01 ? 'cursor-grab active:cursor-grabbing' : ''
           }`}
-        />
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              transform: `translate3d(${panOffset.x * 100}%, ${panOffset.y * 100}%, 0) scaleX(${
+                isMirrored ? -zoomLevel : zoomLevel
+              }) scaleY(${zoomLevel})`,
+              filter: `brightness(${brightness}%)`,
+            }}
+            className={`w-full h-full object-cover ${
+              isGestureActive ? 'transition-none' : 'transition-transform duration-150 ease-out'
+            }`}
+          />
 
-        {/* Live Pinch-to-Zoom Indicator & Quick Reset HUD */}
-        {(showZoomHud || zoomLevel > 1.01) && countdown === null && (
+          {/* Live Pinch-to-Zoom Indicator & Quick Reset HUD */}
+          {(showZoomHud || zoomLevel > 1.01) && countdown === null && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/65 backdrop-blur-md text-white border border-white/20 shadow-md text-xs font-mono transition-opacity duration-200"
+            >
+              <ZoomIn className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="font-bold">{zoomLevel.toFixed(2).replace(/\.00$/, '.0')}x</span>
+              {zoomLevel > 1.01 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.playTap();
+                    setZoomLevel(1.0);
+                    setPanOffset({ x: 0, y: 0 });
+                  }}
+                  className="ml-1 px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-sans font-bold uppercase tracking-wider cursor-pointer transition"
+                  title="Reset Zoom & Framing to 1.0x"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Countdown Number Only inside Camera Screen */}
+          {countdown !== null && (
+            <div className="absolute inset-0 bg-black/20 flex items-center justify-center z-30 animate-fadeIn pointer-events-none">
+              <span className="font-sans font-light text-8xl sm:text-9xl text-white drop-shadow-lg animate-pulse">
+                {countdown}
+              </span>
+            </div>
+          )}
+
+          {/* Brightness / Exposure Slider */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/65 backdrop-blur-md text-white border border-white/20 shadow-md text-xs font-mono transition-opacity duration-200"
+            className="absolute bottom-2.5 inset-x-6 z-20 flex items-center justify-center"
           >
-            <ZoomIn className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="font-bold">{zoomLevel.toFixed(2).replace(/\.00$/, '.0')}x</span>
-            {zoomLevel > 1.01 && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-white border border-white/20 shadow-xs max-w-xs w-full">
+              <Sun className="w-3.5 h-3.5 text-white/80 shrink-0" />
+              <input
+                type="range"
+                min="70"
+                max="130"
+                value={brightness}
+                onChange={(e) => setBrightness(Number(e.target.value))}
+                className="w-full h-1 bg-white/40 rounded-lg appearance-none cursor-pointer accent-white"
+              />
+            </div>
+          </div>
+
+          {/* Camera fallback message */}
+          {cameraError && !isCameraActive && (
+            <div className="absolute inset-0 bg-zinc-100 flex flex-col items-center justify-center p-4 text-center z-10 text-zinc-800">
+              <Camera className="w-8 h-8 text-zinc-400 mb-2" />
+              <p className="text-xs text-zinc-500 mb-3">{cameraError}</p>
               <button
-                type="button"
-                onClick={() => {
-                  soundEffects.playTap();
-                  setZoomLevel(1.0);
-                  setPanOffset({ x: 0, y: 0 });
-                }}
-                className="ml-1 px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-sans font-bold uppercase tracking-wider cursor-pointer transition"
-                title="Reset Zoom & Framing to 1.0x"
+                onClick={startCountdown}
+                className="px-4 py-2 rounded-full bg-black text-white text-xs font-medium cursor-pointer"
               >
-                Reset
+                Snap Simulated Photo #{currentShotIndex + 1}
               </button>
-            )}
-          </div>
-        )}
-
-        {/* Countdown Number Only inside Camera Screen */}
-        {countdown !== null && (
-          <div className="absolute inset-0 bg-black/20 flex items-center justify-center z-30 animate-fadeIn pointer-events-none">
-            <span className="font-sans font-light text-8xl sm:text-9xl text-white drop-shadow-lg animate-pulse">
-              {countdown}
-            </span>
-          </div>
-        )}
-
-        {/* Brightness / Exposure Slider */}
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-2.5 inset-x-6 z-20 flex items-center justify-center"
-        >
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-white border border-white/20 shadow-xs max-w-xs w-full">
-            <Sun className="w-3.5 h-3.5 text-white/80 shrink-0" />
-            <input
-              type="range"
-              min="70"
-              max="130"
-              value={brightness}
-              onChange={(e) => setBrightness(Number(e.target.value))}
-              className="w-full h-1 bg-white/40 rounded-lg appearance-none cursor-pointer accent-white"
-            />
-          </div>
+            </div>
+          )}
         </div>
-
-        {/* Camera fallback message */}
-        {cameraError && !isCameraActive && (
-          <div className="absolute inset-0 bg-zinc-100 flex flex-col items-center justify-center p-4 text-center z-10 text-zinc-800">
-            <Camera className="w-8 h-8 text-zinc-400 mb-2" />
-            <p className="text-xs text-zinc-500 mb-3">{cameraError}</p>
-            <button
-              onClick={startCountdown}
-              className="px-4 py-2 rounded-full bg-black text-white text-xs font-medium cursor-pointer"
-            >
-              Snap Simulated Photo #{currentShotIndex + 1}
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Bottom Shutter & Timer Bar */}

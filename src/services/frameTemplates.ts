@@ -2601,6 +2601,39 @@ function drawGobbleFrameTopAndBottomArt(
 }
 
 /**
+ * Returns the exact photo slot dimensions (at standard 768px strip width) and 2x capture resolution
+ * for each layout so the live camera viewfinder, captured snapshot, and printed photo slot share
+ * the exact same aspect ratio with zero edge cropping.
+ */
+export function getLayoutCaptureResolution(layout: FrameLayoutType): {
+  width: number;
+  height: number;
+  slotWidth: number;
+  slotHeight: number;
+  aspectRatio: number;
+} {
+  switch (layout) {
+    case 'strip_3':
+      // 3-photo vertical strip: slot is 662 x 420
+      return { width: 1324, height: 840, slotWidth: 662, slotHeight: 420, aspectRatio: 662 / 420 };
+    case 'grid_4':
+      // 2-photo vertical strip: slot is 662 x 495
+      return { width: 1324, height: 990, slotWidth: 662, slotHeight: 495, aspectRatio: 662 / 495 };
+    case 'strip_4':
+      // 4-photo 2x2 grid: slot is 322 x 447
+      return { width: 644, height: 894, slotWidth: 322, slotHeight: 447, aspectRatio: 322 / 447 };
+    case 'single_polaroid':
+    default:
+      // 1-photo polaroid: slot is 638 x 572
+      return { width: 1276, height: 1144, slotWidth: 638, slotHeight: 572, aspectRatio: 638 / 572 };
+  }
+}
+
+export function getLayoutSlotAspectRatio(layout: FrameLayoutType): number {
+  return getLayoutCaptureResolution(layout).aspectRatio;
+}
+
+/**
  * Composite full photostrip into a high-res printable canvas.
  * Centers the photo(s) vertically in the printout and draws custom Gobble Haus
  * frame illustrations and texts at the top and bottom.
@@ -2712,7 +2745,8 @@ export async function renderPhotostripCanvas(options: {
     theme.borderStyle === 'wanted_poster' || theme.id === 'gobble_wanted_poster';
   const hasEnclosedOuterCard =
     isPokemonCard || isOldAppleMac || isOldPhone || isArcadeBoy || isWantedPoster;
-  const innerPhotoInset = hasEnclosedOuterCard ? Math.round(14 * s) : 0;
+  // Keep innerPhotoInset consistent across all themes so switching themes never changes slot aspect ratio
+  const innerPhotoInset = Math.round(14 * s);
 
   const drawPhotoFrameBorder = (x: number, y: number, w: number, h: number, lineW: number) => {
     ctx.save();
@@ -3446,6 +3480,15 @@ function drawImageProp(
   let nh = img.naturalHeight || img.height;
   if (!nw || !nh) {
     ctx.drawImage(img, x, y, w, h);
+    return;
+  }
+
+  const imgAspect = nw / nh;
+  const slotAspect = w / h;
+  // When the captured photo matches the printout slot's aspect ratio (within 15%),
+  // draw the complete captured frame edge-to-edge so nobody on the sides or top/bottom is cropped out.
+  if (Math.abs(imgAspect - slotAspect) / slotAspect <= 0.15) {
+    ctx.drawImage(img, 0, 0, nw, nh, x, y, w, h);
     return;
   }
 

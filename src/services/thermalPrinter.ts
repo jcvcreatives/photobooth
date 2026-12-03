@@ -2602,21 +2602,27 @@ class ThermalPrinterService {
       }
 
       // VOZY G80 and 80mm POS printers use 576 dots/line (72 bytes/row); Xprinter 58iiB / KPrinter_461a / 58mm printers use 384 dots/line (48 bytes/row)
-      const is80mmModel =
-        (config.printerModel || 'vozy_g80') === 'vozy_g80' ||
-        config.printerModel === 'epson_80mm' ||
-        /vozy|g80|pos-?80|xp-?80|80mm|tm-?t88|tm-?t20/i.test(
-          this.currentStatus.deviceName || ''
+      const deviceNameStr = this.currentStatus.deviceName || '';
+      const isExplicit58mmDevice =
+        /xprinter|xp-?58|58iib|58iih|kprinter|mp58|58mm|pos-?58|mtp-?2|pt-?210/i.test(
+          deviceNameStr
         );
+      const isExplicit80mmDevice =
+        /vozy|g80|pos-?80|xp-?80|80mm|tm-?t88|tm-?t20/i.test(deviceNameStr);
       const is58mmHardware =
-        !is80mmModel &&
-        (config.printerModel === 'xprinter_58iib' ||
-          config.printerModel === 'kprinter_461a' ||
-          config.printerModel === 'generic_58mm' ||
-          /xprinter|xp-?58|58iib|58iih|kprinter|mp58|58mm|pos-?58|mtp-?2|pt-?210/i.test(
-            this.currentStatus.deviceName || ''
-          ));
-      const targetWidth = is80mmModel ? 576 : is58mmHardware ? 384 : config.paperWidthMm === 80 ? 576 : 384;
+        isExplicit58mmDevice ||
+        (!isExplicit80mmDevice &&
+          (config.printerModel === 'xprinter_58iib' ||
+            config.printerModel === 'kprinter_461a' ||
+            config.printerModel === 'generic_58mm' ||
+            config.paperWidthMm === 58));
+      const is80mmModel =
+        !is58mmHardware &&
+        (isExplicit80mmDevice ||
+          (config.printerModel || 'vozy_g80') === 'vozy_g80' ||
+          config.printerModel === 'epson_80mm' ||
+          config.paperWidthMm === 80);
+      const targetWidth = is58mmHardware ? 384 : is80mmModel ? 576 : 384;
 
       onProgress?.(15, 'Calibrating print head gamma & energy curve...');
       // Automatically add custom header image and/or text to the top of every printed receipt if not already applied

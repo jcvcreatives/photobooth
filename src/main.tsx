@@ -39,7 +39,7 @@ try {
   // Ignore
 }
 
-const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v31';
+const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v36';
 
 // Immediately purge any stale v30 cache that may have stored dev-mode HTML without type="module"
 try {
@@ -121,7 +121,7 @@ export async function warmKioskOfflineCache(): Promise<number> {
   }
 }
 
-// Register offline Service Worker on http/https so the installed app/WebAPK launches 100% offline after force-close
+// Register offline Service Worker on http/https so the installed app/WebAPK & browser tab launch 100% offline with full native fullscreen support
 try {
   if (
     typeof window !== 'undefined' &&
@@ -129,6 +129,9 @@ try {
     (window.location.protocol === 'https:' || window.location.protocol === 'http:')
   ) {
     window.addEventListener('load', () => {
+      if (navigator.onLine) {
+        warmKioskOfflineCache().catch(() => {});
+      }
       navigator.serviceWorker
         .register('./sw.js', { scope: './' })
         .then((reg) => {
@@ -136,7 +139,7 @@ try {
           if (navigator.onLine) {
             window.setTimeout(() => {
               warmKioskOfflineCache().catch(() => {});
-            }, 1200);
+            }, 600);
           }
         })
         .catch(() => {});

@@ -26,6 +26,7 @@ import { decodeOfflinePhotoFromLocation } from './services/offlineQrTransfer';
 // Components
 import {
   KioskNavBar,
+  lockKioskFullscreen,
   unlockKioskFullscreen,
 } from './components/KioskNavBar';
 import { AttractScreen } from './components/AttractScreen';
@@ -233,6 +234,9 @@ export default function App() {
 
   // Handler: Start Session from Attract screen
   const handleStartSession = React.useCallback(() => {
+    if (config.autoFullscreenLock !== false) {
+      lockKioskFullscreen(true);
+    }
     enduranceManager.recordTouchActivity();
     cameraStreamService.setIdleEcoMode(false);
     setSessionStartTime(Date.now());
@@ -247,6 +251,7 @@ export default function App() {
       setCurrentScreen('payment');
     }
   }, [
+    config.autoFullscreenLock,
     config.freePlayMode,
     config.thermalPrinter?.brightness,
   ]);

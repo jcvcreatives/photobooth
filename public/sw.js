@@ -4,22 +4,26 @@
  * and the app has been force-closed in Android Recents.
  */
 
-const CACHE_NAME = 'jcv-kiosk-offline-v33';
+const CACHE_NAME = 'jcv-kiosk-offline-v36';
 
 const CORE_PRECACHE_URLS = [
-  '/icon.svg',
-  '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
-  '/assets/aistudio/01_shredded_beef_and_egg_883d5ffc.png',
-  '/assets/aistudio/02_tapa_and_garlic_rice_77785a88.png',
-  '/assets/aistudio/03_hotdogs_and_scrambled_egg_28f526aa.png',
-  '/assets/aistudio/05_diced_hotdogs_and_egg_44d5a234.png',
-  '/assets/aistudio/06_beef_and_egg_rice_062af470.png',
-  '/assets/aistudio/07_luncheon_meat_rice_8770438d.png',
-  '/assets/aistudio/08_beef_and_scrambled_egg_177c915a.png',
-  '/assets/aistudio/09_creamy_chicken_and_egg_rice_bfe9e7b2.png',
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon.svg',
+  './apple-touch-icon.png',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './pwa-maskable-512x512.png',
+  './assets/aistudio/01_shredded_beef_and_egg_883d5ffc.png',
+  './assets/aistudio/02_tapa_and_garlic_rice_77785a88.png',
+  './assets/aistudio/03_hotdogs_and_scrambled_egg_28f526aa.png',
+  './assets/aistudio/05_diced_hotdogs_and_egg_44d5a234.png',
+  './assets/aistudio/06_beef_and_egg_rice_062af470.png',
+  './assets/aistudio/07_luncheon_meat_rice_8770438d.png',
+  './assets/aistudio/08_beef_and_scrambled_egg_177c915a.png',
+  './assets/aistudio/09_creamy_chicken_and_egg_rice_bfe9e7b2.png',
+  /* __INJECT_BUILD_ASSETS__ */
 ];
 
 self.addEventListener('install', (event) => {
@@ -69,6 +73,23 @@ async function matchAnyCache(request) {
   return null;
 }
 
+async function toCleanHtmlResponse(cachedRes) {
+  if (!cachedRes) return null;
+  try {
+    const body = await cachedRes.clone().arrayBuffer();
+    return new Response(body, {
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  } catch {
+    return cachedRes;
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -92,7 +113,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Navigation requests (HTML app shell when launching/reopening app)
+  // 1. Navigation requests (HTML app shell when launching/reopening app online or 100% offline)
+  // Always returns a clean, non-redirected 200 OK HTML Response so Chrome on Android treats
+  // offline launches as live origin pages (enabling full HTML5 Fullscreen API without MHTML restriction).
   if (req.mode === 'navigate') {
     event.respondWith(
       (async () => {
@@ -100,26 +123,33 @@ self.addEventListener('fetch', (event) => {
         if (!isOffline) {
           try {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 3000);
+            const timer = setTimeout(() => controller.abort(), 1800);
             const networkRes = await fetch(req, { signal: controller.signal });
             clearTimeout(timer);
             if (networkRes && networkRes.ok) {
               const cache = await caches.open(CACHE_NAME);
               cache.put(req, networkRes.clone()).catch(() => {});
+              cache.put('./', networkRes.clone()).catch(() => {});
+              cache.put('./index.html', networkRes.clone()).catch(() => {});
               cache.put('/', networkRes.clone()).catch(() => {});
               cache.put('/index.html', networkRes.clone()).catch(() => {});
               return networkRes;
             }
           } catch {
-            // Fall through to offline cache
+            // Fall through immediately to offline cache
           }
         }
 
         const cachedNav =
           (await matchAnyCache(req)) ||
-          (await matchAnyCache('/')) ||
-          (await matchAnyCache('/index.html'));
-        if (cachedNav) return cachedNav;
+          (await matchAnyCache('./index.html')) ||
+          (await matchAnyCache('./')) ||
+          (await matchAnyCache('/index.html')) ||
+          (await matchAnyCache('/'));
+        if (cachedNav) {
+          const cleanRes = await toCleanHtmlResponse(cachedNav);
+          if (cleanRes) return cleanRes;
+        }
 
         return fetch(req);
       })()
@@ -151,3 +181,4 @@ self.addEventListener('fetch', (event) => {
     })()
   );
 });
+

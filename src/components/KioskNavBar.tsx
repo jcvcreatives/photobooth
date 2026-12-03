@@ -29,37 +29,101 @@ interface KioskNavBarProps {
   onRequestAdmin: () => void;
 }
 
-export function enterBrowserFullscreenApi(): void {
-  try {
-    const doc = document as any;
-    const isFs = !!(
-      doc.fullscreenElement ||
-      doc.webkitFullscreenElement ||
-      doc.mozFullScreenElement ||
-      doc.msFullscreenElement
-    );
+let fullscreenRequestPendingUntil = 0;
 
-    if (!isFs && typeof document !== 'undefined') {
-      const el = (document.documentElement || document.body) as any;
-      if (el) {
-        if (typeof el.requestFullscreen === 'function') {
-          el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {
-            try {
-              el.requestFullscreen().catch(() => {});
-            } catch {
-              // Ignore if blocked by iframe/browser policy
-            }
-          });
-        } else if (typeof el.webkitRequestFullscreen === 'function') {
-          el.webkitRequestFullscreen();
-        } else if (typeof el.webkitEnterFullscreen === 'function') {
-          el.webkitEnterFullscreen();
-        } else if (typeof el.mozRequestFullScreen === 'function') {
-          el.mozRequestFullScreen();
-        } else if (typeof el.msRequestFullscreen === 'function') {
-          el.msRequestFullscreen();
+export function isDocumentFullscreen(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as any;
+  return !!(
+    doc.fullscreenElement ||
+    doc.webkitFullscreenElement ||
+    doc.mozFullScreenElement ||
+    doc.msFullscreenElement ||
+    doc.webkitIsFullScreen
+  );
+}
+
+export function isRunningInIframe(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function enterBrowserFullscreenApi(forceImmediate: boolean = false): void {
+  try {
+    if (typeof document === 'undefined') return;
+    if (isDocumentFullscreen()) return;
+
+    const now = Date.now();
+    if (!forceImmediate && now < fullscreenRequestPendingUntil) {
+      return;
+    }
+
+    const docEl = document.documentElement as any;
+    const bodyEl = document.body as any;
+    const rootEl = document.getElementById('root') as any;
+    const el = docEl || bodyEl || rootEl;
+
+    const tryFallbackElementFullscreen = (targetEl: any) => {
+      if (!targetEl) return;
+      try {
+        if (typeof targetEl.requestFullscreen === 'function') {
+          const r = targetEl.requestFullscreen();
+          if (r && typeof r.catch === 'function') r.catch(() => {});
+        } else if (typeof targetEl.webkitRequestFullscreen === 'function') {
+          targetEl.webkitRequestFullscreen();
+        } else if (typeof targetEl.webkitRequestFullScreen === 'function') {
+          targetEl.webkitRequestFullScreen();
+        } else if (typeof targetEl.webkitEnterFullscreen === 'function') {
+          targetEl.webkitEnterFullscreen();
+        } else if (typeof targetEl.mozRequestFullScreen === 'function') {
+          targetEl.mozRequestFullScreen();
+        } else if (typeof targetEl.msRequestFullscreen === 'function') {
+          targetEl.msRequestFullscreen();
         }
+      } catch {
+        // Ignore
       }
+    };
+
+    if (el) {
+      fullscreenRequestPendingUntil = now + 400;
+      const clearPending = () => {
+        fullscreenRequestPendingUntil = 0;
+      };
+
+      if (typeof el.requestFullscreen === 'function') {
+        try {
+          const reqResult = el.requestFullscreen({ navigationUI: 'hide' });
+          if (reqResult && typeof reqResult.then === 'function') {
+            reqResult.then(clearPending).catch(() => {
+              clearPending();
+              tryFallbackElementFullscreen(docEl);
+              if (!isDocumentFullscreen() && bodyEl) {
+                tryFallbackElementFullscreen(bodyEl);
+              }
+            });
+          }
+        } catch {
+          clearPending();
+          tryFallbackElementFullscreen(docEl);
+          if (!isDocumentFullscreen() && bodyEl) {
+            tryFallbackElementFullscreen(bodyEl);
+          }
+        }
+      } else {
+        tryFallbackElementFullscreen(el);
+      }
+    }
+
+    try {
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo(0, 1);
+      }
+    } catch {
+      // Ignore
     }
 
     const nav = navigator as any;
@@ -73,22 +137,22 @@ export function enterBrowserFullscreenApi(): void {
 
 export function exitBrowserFullscreenApi(): void {
   try {
+    fullscreenRequestPendingUntil = 0;
     const nav = navigator as any;
     if (nav?.keyboard && typeof nav.keyboard.unlock === 'function') {
       nav.keyboard.unlock();
     }
     const doc = document as any;
-    const isFs = !!(
-      doc.fullscreenElement ||
-      doc.webkitFullscreenElement ||
-      doc.mozFullScreenElement ||
-      doc.msFullscreenElement
-    );
-    if (isFs) {
+    if (isDocumentFullscreen()) {
       if (typeof doc?.exitFullscreen === 'function') {
-        doc.exitFullscreen().catch(() => {});
+        const res = doc.exitFullscreen();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
       } else if (typeof doc?.webkitExitFullscreen === 'function') {
         doc.webkitExitFullscreen();
+      } else if (typeof doc?.webkitCancelFullScreen === 'function') {
+        doc.webkitCancelFullScreen();
       } else if (typeof doc?.mozCancelFullScreen === 'function') {
         doc.mozCancelFullScreen();
       } else if (typeof doc?.msExitFullscreen === 'function') {
@@ -101,8 +165,9 @@ export function exitBrowserFullscreenApi(): void {
 }
 
 export function lockKioskFullscreen(hideMenu: boolean = true): void {
+  // Call enterBrowserFullscreenApi() FIRST while transient user gesture activation is completely fresh
+  enterBrowserFullscreenApi(true);
   safeStorageSet('jcv_fullscreen_locked', 'true');
-  enterBrowserFullscreenApi();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('jcv_fullscreen_lock_changed', {
@@ -129,28 +194,73 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
   config,
   onRequestAdmin,
 }) => {
+  // Default to auto-fullscreen locked whenever the website is opened (online or offline)
   const [isMaximizedLocked, setIsMaximizedLocked] = useState<boolean>(() => {
-    return safeStorageGet('jcv_fullscreen_locked') === 'true';
+    const saved = safeStorageGet('jcv_fullscreen_locked');
+    if (saved === null) {
+      safeStorageSet('jcv_fullscreen_locked', 'true');
+      return true;
+    }
+    return saved !== 'false' || config.autoFullscreenLock !== false;
   });
-  const [isTopMenuHidden, setIsTopMenuHidden] = useState<boolean>(() => {
-    return safeStorageGet('jcv_fullscreen_locked') === 'true';
-  });
-  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isTopMenuHidden, setIsTopMenuHidden] = useState<boolean>(() =>
+    isDocumentFullscreen()
+  );
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(() =>
+    isDocumentFullscreen()
+  );
   const [secretTapCount, setSecretTapCount] = useState(0);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
 
   const headerRef = useRef<HTMLElement | null>(null);
+  const lastButtonActionTsRef = useRef<number>(0);
+  const wasNativeFullscreenRef = useRef<boolean>(isDocumentFullscreen());
+
+  // When the website opens (online OR offline without internet), lock auto-fullscreen state and attempt Fullscreen API
+  useEffect(() => {
+    if (config.autoFullscreenLock !== false) {
+      safeStorageSet('jcv_fullscreen_locked', 'true');
+      setIsMaximizedLocked(true);
+      enterBrowserFullscreenApi();
+
+      const t1 = window.setTimeout(() => enterBrowserFullscreenApi(), 150);
+      const t2 = window.setTimeout(() => enterBrowserFullscreenApi(), 600);
+
+      const handleAutoAttempt = () => {
+        if (safeStorageGet('jcv_fullscreen_locked') !== 'false') {
+          enterBrowserFullscreenApi();
+        }
+      };
+
+      window.addEventListener('load', handleAutoAttempt);
+      window.addEventListener('pageshow', handleAutoAttempt);
+      window.addEventListener('focus', handleAutoAttempt);
+      window.addEventListener('offline', handleAutoAttempt);
+      window.addEventListener('online', handleAutoAttempt);
+
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+        window.removeEventListener('load', handleAutoAttempt);
+        window.removeEventListener('pageshow', handleAutoAttempt);
+        window.removeEventListener('focus', handleAutoAttempt);
+        window.removeEventListener('offline', handleAutoAttempt);
+        window.removeEventListener('online', handleAutoAttempt);
+      };
+    }
+  }, [config.autoFullscreenLock]);
 
   useEffect(() => {
     const handleExternalLockChange = (e: Event) => {
       const customEvt = e as CustomEvent<{ locked: boolean; hideMenu?: boolean }>;
       if (customEvt.detail) {
-        setIsMaximizedLocked(Boolean(customEvt.detail.locked));
+        const locked = Boolean(customEvt.detail.locked);
+        setIsMaximizedLocked(locked);
         setIsTopMenuHidden(
           customEvt.detail.hideMenu !== undefined
             ? Boolean(customEvt.detail.hideMenu)
-            : Boolean(customEvt.detail.locked)
+            : locked
         );
       }
     };
@@ -159,40 +269,58 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
   }, []);
 
   useEffect(() => {
-    if (isMaximizedLocked) {
+    if (isNativeFullscreen) {
       setIsTopMenuHidden(true);
-    } else {
-      setIsTopMenuHidden(false);
     }
-  }, [currentScreen, isMaximizedLocked]);
+  }, [currentScreen, isNativeFullscreen]);
 
-  // Re-assert browser/tablet Fullscreen API with navigationUI: 'hide' whenever locked and user taps the screen
-  // so Android's bottom navigation bar (||| O <) stays completely hidden even after system permission prompts.
+  // Auto-enter browser fullscreen on the VERY FIRST touch/tap/click anywhere on the website (works 100% offline)
+  // Runs in capture phase on valid user-activation events (touchend, pointerup, click, keydown)
+  // so child stopPropagation() calls never block auto-fullscreen.
   useEffect(() => {
     if (!isMaximizedLocked) return;
 
-    const enforceHiddenNavOnTap = (e: Event) => {
+    const enforceFullscreenOnUserGesture = (e: Event) => {
       const target = e.target as HTMLElement | null;
       if (target && target.closest('[data-no-fullscreen-enforce="true"]')) {
         return;
       }
-      const doc = document as any;
-      const activeFs = !!(
-        doc.fullscreenElement ||
-        doc.webkitFullscreenElement ||
-        doc.mozFullScreenElement ||
-        doc.msFullscreenElement
-      );
-      if (!activeFs) {
-        enterBrowserFullscreenApi();
+      if (!isDocumentFullscreen()) {
+        enterBrowserFullscreenApi(true);
       }
+      setIsTopMenuHidden(true);
     };
 
-    window.addEventListener('pointerdown', enforceHiddenNavOnTap, { passive: true });
-    window.addEventListener('click', enforceHiddenNavOnTap, { passive: true });
+    window.addEventListener('touchend', enforceFullscreenOnUserGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('pointerup', enforceFullscreenOnUserGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('click', enforceFullscreenOnUserGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('keydown', enforceFullscreenOnUserGesture, {
+      capture: true,
+      passive: true,
+    });
+
     return () => {
-      window.removeEventListener('pointerdown', enforceHiddenNavOnTap);
-      window.removeEventListener('click', enforceHiddenNavOnTap);
+      window.removeEventListener('touchend', enforceFullscreenOnUserGesture, {
+        capture: true,
+      });
+      window.removeEventListener('pointerup', enforceFullscreenOnUserGesture, {
+        capture: true,
+      });
+      window.removeEventListener('click', enforceFullscreenOnUserGesture, {
+        capture: true,
+      });
+      window.removeEventListener('keydown', enforceFullscreenOnUserGesture, {
+        capture: true,
+      });
     };
   }, [isMaximizedLocked]);
 
@@ -219,7 +347,8 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     try {
       const isStandalone =
         (typeof window.matchMedia === 'function' &&
-          window.matchMedia('(display-mode: standalone)').matches) ||
+          (window.matchMedia('(display-mode: standalone)').matches ||
+            window.matchMedia('(display-mode: fullscreen)').matches)) ||
         (window.navigator as unknown as { standalone?: boolean }).standalone === true;
       setIsInstalled(isStandalone);
     } catch {
@@ -240,24 +369,31 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     window.addEventListener('appinstalled', handleAppInstalled);
 
     const fsChange = () => {
-      const doc = document as any;
-      const activeFs = !!(
-        doc.fullscreenElement ||
-        doc.webkitFullscreenElement ||
-        doc.mozFullScreenElement ||
-        doc.msFullscreenElement
-      );
+      fullscreenRequestPendingUntil = 0;
+      const activeFs = isDocumentFullscreen();
+      const wasActiveFs = wasNativeFullscreenRef.current;
+      wasNativeFullscreenRef.current = activeFs;
       setIsNativeFullscreen(activeFs);
+      if (activeFs) {
+        setIsTopMenuHidden(true);
+      } else if (wasActiveFs && !activeFs) {
+        // User exited native browser fullscreen (e.g. via Android Back/Swipe); show top bar with Full Screen button
+        setIsTopMenuHidden(false);
+      }
     };
     fsChange();
     document.addEventListener('fullscreenchange', fsChange);
     document.addEventListener('webkitfullscreenchange', fsChange);
+    document.addEventListener('mozfullscreenchange', fsChange);
+    document.addEventListener('MSFullscreenChange', fsChange);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       document.removeEventListener('fullscreenchange', fsChange);
       document.removeEventListener('webkitfullscreenchange', fsChange);
+      document.removeEventListener('mozfullscreenchange', fsChange);
+      document.removeEventListener('MSFullscreenChange', fsChange);
     };
   }, []);
 
@@ -272,13 +408,33 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     }
   };
 
-  const toggleFullscreenLock = () => {
-    soundEffects.playTap();
-    if (!isMaximizedLocked) {
-      lockKioskFullscreen(true);
-    } else {
-      unlockKioskFullscreen();
+  const handleFullscreenButtonActivate = (e?: React.SyntheticEvent) => {
+    if (e) {
+      e.stopPropagation();
     }
+    const now = Date.now();
+    if (now - lastButtonActionTsRef.current < 350) {
+      return;
+    }
+    lastButtonActionTsRef.current = now;
+
+    const currentlyNativeFs = isDocumentFullscreen();
+
+    // If not currently in native fullscreen (or top menu is still visible), enter fullscreen & hide top menu
+    if (!currentlyNativeFs || !isTopMenuHidden) {
+      enterBrowserFullscreenApi(true);
+      lockKioskFullscreen(true);
+      setIsMaximizedLocked(true);
+      setIsTopMenuHidden(true);
+      soundEffects.playTap();
+      return;
+    }
+
+    // Otherwise, exit fullscreen and unlock
+    unlockKioskFullscreen();
+    setIsMaximizedLocked(false);
+    setIsTopMenuHidden(false);
+    soundEffects.playTap();
   };
 
   const handleLogoSecretTap = () => {
@@ -293,13 +449,19 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     setSecretTapCount(next);
   };
 
+  // Hide top bar whenever native fullscreen is active OR when fullscreen lock has hidden the top menu (online or offline)
+  const shouldHideHeader =
+    isNativeFullscreen ||
+    (isInstalled && isMaximizedLocked) ||
+    (isMaximizedLocked && isTopMenuHidden);
+
   return (
     <>
       {/* Top Menu Header */}
-      {(!isMaximizedLocked || !isTopMenuHidden) && (
+      {!shouldHideHeader && (
         <header
           ref={headerRef}
-          className="w-full shrink-0 bg-white/95 backdrop-blur-md border-b border-zinc-200 text-zinc-700 px-4 py-2 flex items-center justify-between text-xs select-none z-50"
+          className="w-full shrink-0 bg-white/95 backdrop-blur-md border-b border-zinc-200 text-zinc-700 pl-4 pr-5 sm:pr-6 py-2 flex items-center justify-between text-xs select-none z-50"
         >
           {/* Left: Kiosk Branding (4 rapid taps opens Admin PIN prompt) */}
           <div className="flex items-center gap-3">
@@ -318,57 +480,44 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
             </button>
           </div>
 
-          {/* Right Controls: Install App + Hide Bar (when maximized) + Maximize Toggle + Optional Admin */}
-          <div className="flex items-center gap-1.5">
-
+          {/* Right Controls: Install App + Large Touch-Friendly Full Screen Button (inset from kiosk bezel) + Optional Admin */}
+          <div className="flex items-center gap-2 mr-1 sm:mr-2">
             {!isInstalled && deferredPrompt && (
               <button
+                type="button"
                 onClick={handleInstallApp}
                 title="Install Offline App"
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 hover:text-zinc-900 text-[11px] font-medium transition cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-2 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 hover:text-zinc-900 text-[11px] font-medium transition cursor-pointer"
               >
-                <Download className="w-3 h-3" />
+                <Download className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Install App</span>
-              </button>
-            )}
-
-            {isMaximizedLocked && !isTopMenuHidden && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundEffects.playTap();
-                  setIsTopMenuHidden(true);
-                }}
-                title="Hide Top Menu"
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900 text-[11px] font-medium transition cursor-pointer"
-              >
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Hide Bar</span>
               </button>
             )}
 
             <button
               type="button"
               data-no-fullscreen-enforce="true"
-              onClick={toggleFullscreenLock}
+              onTouchEnd={handleFullscreenButtonActivate}
+              onPointerUp={handleFullscreenButtonActivate}
+              onClick={handleFullscreenButtonActivate}
               title={
-                isMaximizedLocked
-                  ? 'Maximized (Tap to Restore Top Bar)'
-                  : 'Maximize & Hide Top Bar'
+                isNativeFullscreen
+                  ? 'Exit Full Screen'
+                  : 'Enter Full Screen Kiosk Mode'
               }
-              className={`flex items-center gap-1.5 p-1.5 rounded-lg border transition cursor-pointer ${
-                isMaximizedLocked || isNativeFullscreen
-                  ? 'border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800'
-                  : 'border-zinc-200 hover:border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900'
-              }`}
+              className="flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 font-bold text-xs shadow-xs transition active:scale-95 cursor-pointer touch-manipulation"
             >
-              {isMaximizedLocked ? (
+              {isNativeFullscreen ? (
                 <>
-                  <Lock className="w-3 h-3 text-zinc-300" />
-                  <Minimize className="w-3.5 h-3.5" />
+                  <Lock className="w-3.5 h-3.5 text-zinc-300" />
+                  <Minimize className="w-4 h-4" />
+                  <span>Exit Full Screen</span>
                 </>
               ) : (
-                <Maximize className="w-3.5 h-3.5" />
+                <>
+                  <Maximize className="w-4 h-4" />
+                  <span>Full Screen</span>
+                </>
               )}
             </button>
 
@@ -382,7 +531,7 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
                   onRequestAdmin();
                 }}
                 title="Admin Settings & Kiosk Diagnostics"
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-medium border transition cursor-pointer ${
                   currentScreen === 'admin'
                     ? 'bg-black text-white border-black font-medium'
                     : 'border-zinc-200 hover:border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-700'
@@ -398,5 +547,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     </>
   );
 };
+
 
 

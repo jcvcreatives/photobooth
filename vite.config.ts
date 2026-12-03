@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import esbuild from 'esbuild';
+import fs from 'fs';
 import path from 'path';
 import {defineConfig, Plugin} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
@@ -261,6 +262,37 @@ function apkPackageHeaderPlugin(): Plugin {
   };
 }
 
+function offlineKioskSwPlugin(): Plugin {
+  return {
+    name: 'offline-kiosk-sw-plugin',
+    apply: 'build',
+    enforce: 'post',
+    closeBundle() {
+      try {
+        const rootDir = import.meta.dirname;
+        const swTemplatePath = path.resolve(rootDir, 'public/sw.js');
+        const distDir = path.resolve(rootDir, 'dist');
+        const distAssetsDir = path.resolve(distDir, 'assets');
+        if (!fs.existsSync(swTemplatePath) || !fs.existsSync(distDir)) return;
+
+        let swCode = fs.readFileSync(swTemplatePath, 'utf8');
+        const extraAssets: string[] = [];
+        if (fs.existsSync(distAssetsDir)) {
+          for (const file of fs.readdirSync(distAssetsDir)) {
+            if (/\.(js|css|png|svg|woff2?|ttf|webp|jpg|jpeg)$/i.test(file)) {
+              extraAssets.push(`  './assets/${file}',`);
+            }
+          }
+        }
+        swCode = swCode.replace('  /* __INJECT_BUILD_ASSETS__ */', extraAssets.join('\n'));
+        fs.writeFileSync(path.resolve(distDir, 'sw.js'), swCode, 'utf8');
+      } catch {
+        // Ignore
+      }
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
     base: './',
@@ -292,32 +324,33 @@ export default defineConfig(() => {
           'assets/aistudio/*.png',
         ],
         manifest: {
-          id: '/',
+          id: './',
           name: 'JCVcreatives Photobooth',
           short_name: 'JCV Booth',
           description:
             'Offline-capable photo booth kiosk with Bluetooth/USB thermal printing, voucher system, and custom frames.',
           theme_color: '#faf8f5',
           background_color: '#faf8f5',
-          display: 'standalone',
+          display: 'fullscreen',
+          display_override: ['fullscreen', 'standalone'],
           orientation: 'any',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: './pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: './pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: './pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -334,25 +367,6 @@ export default defineConfig(() => {
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /\.apk(\?.*)?$/i, /^\/downloads\//],
           runtimeCaching: [
-            {
-              // 1. App Navigation & HTML Routes — NetworkFirst with 3s timeout fallback to cached shell
-              urlPattern: ({ request, url }) =>
-                request.mode === 'navigate' &&
-                !url.pathname.toLowerCase().endsWith('.apk') &&
-                !url.pathname.startsWith('/downloads/'),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'jcv-pages-navigation-cache-v30',
-                networkTimeoutSeconds: 3,
-                expiration: {
-                  maxEntries: 25,
-                  maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
             {
               // 2. JS, CSS & Web Worker Bundles — StaleWhileRevalidate for instant offline boot
               urlPattern: ({ request }) =>
@@ -439,6 +453,7 @@ export default defineConfig(() => {
           navigateFallback: 'index.html',
         },
       }),
+      offlineKioskSwPlugin(),
     ],
     resolve: {
       alias: {
