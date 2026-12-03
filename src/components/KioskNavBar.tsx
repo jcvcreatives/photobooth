@@ -51,13 +51,32 @@ export function isRunningInIframe(): boolean {
   }
 }
 
-export function enterBrowserFullscreenApi(forceImmediate: boolean = false): void {
+export function isStandaloneOrNativeApk(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    if (window.location.protocol === 'file:' || Boolean((window as any).AndroidBridge)) {
+      return true;
+    }
+    const isStandaloneDisplay =
+      (typeof window.matchMedia === 'function' &&
+        (window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: fullscreen)').matches)) ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    return isStandaloneDisplay;
+  } catch {
+    return false;
+  }
+}
+
+export function enterBrowserFullscreenApi(_forceImmediate: boolean = false): void {
   try {
     if (typeof document === 'undefined') return;
-    if (isDocumentFullscreen()) return;
+    // Never invoke HTML5 element.requestFullscreen() inside an already-fullscreen Android APK or installed standalone PWA,
+    // because doing so causes Chromium to display a floating (X) exit button at the top of the screen.
+    if (isStandaloneOrNativeApk() || isDocumentFullscreen()) return;
 
     const now = Date.now();
-    if (!forceImmediate && now < fullscreenRequestPendingUntil) {
+    if (now < fullscreenRequestPendingUntil) {
       return;
     }
 
@@ -98,13 +117,25 @@ export function enterBrowserFullscreenApi(forceImmediate: boolean = false): void
         try {
           const reqResult = el.requestFullscreen({ navigationUI: 'hide' });
           if (reqResult && typeof reqResult.then === 'function') {
-            reqResult.then(clearPending).catch(() => {
-              clearPending();
-              tryFallbackElementFullscreen(docEl);
-              if (!isDocumentFullscreen() && bodyEl) {
-                tryFallbackElementFullscreen(bodyEl);
-              }
-            });
+            reqResult
+              .then(() => {
+                clearPending();
+                try {
+                  const nav = navigator as any;
+                  if (nav?.keyboard && typeof nav.keyboard.lock === 'function') {
+                    nav.keyboard.lock(['Escape']).catch(() => {});
+                  }
+                } catch {
+                  // Ignore
+                }
+              })
+              .catch(() => {
+                clearPending();
+                tryFallbackElementFullscreen(docEl);
+                if (!isDocumentFullscreen() && bodyEl) {
+                  tryFallbackElementFullscreen(bodyEl);
+                }
+              });
           }
         } catch {
           clearPending();
@@ -274,11 +305,11 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     }
   }, [currentScreen, isNativeFullscreen]);
 
-  // Auto-enter browser fullscreen on the VERY FIRST touch/tap/click anywhere on the website (works 100% offline)
-  // Runs in capture phase on valid user-activation events (touchend, pointerup, click, keydown)
-  // so child stopPropagation() calls never block auto-fullscreen.
+  // Auto-enter browser fullscreen on the VERY FIRST touch/tap/click anywhere on the website (works 100% offline).
+  // Once native fullscreen is active (or if running in standalone PWA / APK), this listener detaches completely
+  // so touches never re-trigger Chromium's floating (X) fullscreen overlay.
   useEffect(() => {
-    if (!isMaximizedLocked) return;
+    if (!isMaximizedLocked || isNativeFullscreen || isStandaloneOrNativeApk()) return;
 
     const enforceFullscreenOnUserGesture = (e: Event) => {
       const target = e.target as HTMLElement | null;
@@ -322,7 +353,7 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
         capture: true,
       });
     };
-  }, [isMaximizedLocked]);
+  }, [isMaximizedLocked, isNativeFullscreen]);
 
   useEffect(() => {
     if (secretTapCount === 0) return;
@@ -494,32 +525,20 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              data-no-fullscreen-enforce="true"
-              onTouchEnd={handleFullscreenButtonActivate}
-              onPointerUp={handleFullscreenButtonActivate}
-              onClick={handleFullscreenButtonActivate}
-              title={
-                isNativeFullscreen
-                  ? 'Exit Full Screen'
-                  : 'Enter Full Screen Kiosk Mode'
-              }
-              className="flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 font-bold text-xs shadow-xs transition active:scale-95 cursor-pointer touch-manipulation"
-            >
-              {isNativeFullscreen ? (
-                <>
-                  <Lock className="w-3.5 h-3.5 text-zinc-300" />
-                  <Minimize className="w-4 h-4" />
-                  <span>Exit Full Screen</span>
-                </>
-              ) : (
-                <>
-                  <Maximize className="w-4 h-4" />
-                  <span>Full Screen</span>
-                </>
-              )}
-            </button>
+            {!isNativeFullscreen && (
+              <button
+                type="button"
+                data-no-fullscreen-enforce="true"
+                onTouchEnd={handleFullscreenButtonActivate}
+                onPointerUp={handleFullscreenButtonActivate}
+                onClick={handleFullscreenButtonActivate}
+                title="Enter Full Screen Kiosk Mode"
+                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 font-bold text-xs shadow-xs transition active:scale-95 cursor-pointer touch-manipulation"
+              >
+                <Maximize className="w-4 h-4" />
+                <span>Full Screen</span>
+              </button>
+            )}
 
             {config.showAdminInMenu && (
               <button

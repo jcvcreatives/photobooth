@@ -94,6 +94,44 @@ export const PWAInstallPrompt: React.FC = () => {
     };
   }, []);
 
+  const [isFullscreenActive, setIsFullscreenActive] = useState<boolean>(() =>
+    typeof document !== 'undefined' &&
+    Boolean(
+      (document as any).fullscreenElement ||
+        (document as any).webkitFullscreenElement ||
+        (document as any).mozFullScreenElement ||
+        (document as any).msFullscreenElement
+    )
+  );
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as any;
+      setIsFullscreenActive(
+        Boolean(
+          doc?.fullscreenElement ||
+            doc?.webkitFullscreenElement ||
+            doc?.mozFullScreenElement ||
+            doc?.msFullscreenElement
+        )
+      );
+    };
+    const handleLockEvt = (e: Event) => {
+      const customEvt = e as CustomEvent<{ locked: boolean }>;
+      if (customEvt.detail?.locked) {
+        syncFs();
+      }
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    window.addEventListener('jcv_fullscreen_lock_changed', handleLockEvt);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+      window.removeEventListener('jcv_fullscreen_lock_changed', handleLockEvt);
+    };
+  }, []);
+
   const handleInstallClick = async () => {
     soundEffects.playTap();
     if (!deferredPrompt) return;
@@ -124,8 +162,8 @@ export const PWAInstallPrompt: React.FC = () => {
         </div>
       )}
 
-      {/* In-App Tablet/Desktop PWA Install Prompt Banner */}
-      {!isInstalled && !dismissedBanner && (deferredPrompt || isIOS) && (
+      {/* In-App Tablet/Desktop PWA Install Prompt Banner (hidden in fullscreen mode, no X button) */}
+      {!isInstalled && !isFullscreenActive && !dismissedBanner && (deferredPrompt || isIOS) && (
         <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 p-3 rounded-2xl bg-zinc-900/95 border border-zinc-700/80 shadow-2xl backdrop-blur-md max-w-md text-zinc-100 animate-fadeIn">
           <div className="w-9 h-9 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0">
             <Tablet className="w-4 h-4 text-zinc-300" />
@@ -153,13 +191,6 @@ export const PWAInstallPrompt: React.FC = () => {
               How to Install
             </button>
           )}
-          <button
-            onClick={() => setDismissedBanner(true)}
-            className="p-1 text-zinc-400 hover:text-white transition cursor-pointer shrink-0"
-            title="Dismiss"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
         </div>
       )}
 

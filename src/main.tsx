@@ -39,7 +39,7 @@ try {
   // Ignore
 }
 
-const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v42';
+const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v43';
 
 // Immediately purge any stale v30 cache that may have stored dev-mode HTML without type="module"
 try {

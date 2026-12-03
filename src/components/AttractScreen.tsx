@@ -919,10 +919,7 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
           className="mb-1.5 flex flex-col items-center text-center cursor-pointer"
         >
           {theme.heroTopPhotoUrl && (
-            <div className="relative mb-3.5 sm:mb-4 flex flex-col items-center justify-center">
-              {/* Soft multi-color festive glow behind the moving crest */}
-              <div className="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-[#f59e0b]/35 via-[#38bdf8]/30 to-[#a855f7]/35 blur-md pointer-events-none" />
-
+            <div className="relative mb-3 sm:mb-3.5 flex flex-col items-center justify-center">
               {/* 60fps Choreographed Floating, Swaying & Breathing Collector Crest */}
               <div
                 data-js-hero-crest="1"
@@ -934,30 +931,8 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
                 }}
                 className="relative flex flex-col items-center"
               >
-                {/* Orbiting Corner Festive Sparkle Badges */}
-                <span
-                  data-js-sticker="1"
-                  data-anim="twinkle_shine"
-                  data-delay="0"
-                  data-duration="2400"
-                  style={{ animation: 'none', willChange: 'transform' }}
-                  className="absolute -top-2.5 -left-3 text-base sm:text-lg z-20 pointer-events-none select-none"
-                >
-                  ✨
-                </span>
-                <span
-                  data-js-sticker="1"
-                  data-anim="twinkle_shine"
-                  data-delay="800"
-                  data-duration="2600"
-                  style={{ animation: 'none', willChange: 'transform' }}
-                  className="absolute -top-2.5 -right-3 text-base sm:text-lg z-20 pointer-events-none select-none"
-                >
-                  🎉
-                </span>
-
                 {/* Double-Bordered Gold & Espresso Medallion Frame */}
-                <div className="relative w-28 h-28 sm:w-34 sm:h-34 md:w-38 md:h-38 rounded-2xl sm:rounded-3xl bg-white p-1.5 border-2 border-[#2c1a0e] ring-3 ring-[#fbbf24] shadow-[0_6px_0_#2c1a0e,0_16px_32px_rgba(44,26,14,0.22)] overflow-hidden flex items-center justify-center">
+                <div className="relative w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-2xl sm:rounded-3xl bg-white p-1 border-2 border-[#2c1a0e] ring-2 ring-[#f59e0b] shadow-[0_6px_0_#2c1a0e,0_14px_28px_rgba(44,26,14,0.18)] overflow-hidden flex items-center justify-center">
                   <img
                     src={resolveStickerAssetUrl(theme.heroTopPhotoUrl)}
                     alt={theme.heroTopPhotoAlt || theme.heroTitle}
@@ -978,7 +953,7 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
                       willChange: 'transform',
                       transform: 'translate3d(-140%, 0, 0) skewX(-24deg)',
                     }}
-                    className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent pointer-events-none"
+                    className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/45 to-transparent pointer-events-none"
                   />
                 </div>
               </div>
