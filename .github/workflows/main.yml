@@ -38,30 +38,29 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build project
+      - name: Build project & Android 7+ Offline APK
         run: npm run build
-
-      - name: Build Android 7+ Offline APK
-        run: node scripts/build-android-apk.mjs
 
       - name: Upload Android APK Artifact (Download from GitHub Actions tab)
         uses: actions/upload-artifact@v4
         with:
           name: JCVcreatives-Photobooth-APK
-          path: ./dist/JCVcreatives-Photobooth.apk
+          path: |
+            ./dist/JCVcreatives-Photobooth.apk
+            ./dist/JCVcreatives-Photobooth-v3.0.apk
           if-no-files-found: error
 
       - name: Publish APK to GitHub Releases (Direct GitHub Download)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="v2.6.0"
+          TAG_NAME="v3.0.0"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" ./dist/JCVcreatives-Photobooth.apk --clobber
+            gh release upload "$TAG_NAME" ./dist/JCVcreatives-Photobooth.apk ./dist/JCVcreatives-Photobooth-v3.0.apk --clobber
           else
-            gh release create "$TAG_NAME" ./dist/JCVcreatives-Photobooth.apk \
+            gh release create "$TAG_NAME" ./dist/JCVcreatives-Photobooth.apk ./dist/JCVcreatives-Photobooth-v3.0.apk \
               --title "JCVcreatives Photobooth Android APK ($TAG_NAME)" \
-              --notes "Standalone offline Android APK (compatible with Android 7.0 Nougat through Android 14). Includes HD Offline QR photo encoding, USB/Bluetooth/Wi-Fi thermal printing, and custom frames." \
+              --notes "Standalone offline Android APK (compatible with Android 7.0 Nougat through Android 14). Includes Bluetooth & USB thermal printing, fullscreen kiosk lock (jan27), and custom frames." \
               --latest
           fi
 
@@ -82,5 +81,5 @@ jobs:
       - name: Write APK Download Links to Summary
         run: |
           echo "### 📲 Android APK Download Links" >> $GITHUB_STEP_SUMMARY
-          echo "- **GitHub Releases (Direct .APK):** [Download JCVcreatives-Photobooth.apk](https://github.com/${{ github.repository }}/releases/latest/download/JCVcreatives-Photobooth.apk)" >> $GITHUB_STEP_SUMMARY
-          echo "- **GitHub Pages (Direct .APK):** [${{ steps.deployment.outputs.page_url }}JCVcreatives-Photobooth.apk](${{ steps.deployment.outputs.page_url }}JCVcreatives-Photobooth.apk)" >> $GITHUB_STEP_SUMMARY
+          echo "- **GitHub Releases (Direct .APK):** [Download JCVcreatives-Photobooth-v3.0.apk](https://github.com/${{ github.repository }}/releases/latest/download/JCVcreatives-Photobooth-v3.0.apk)" >> $GITHUB_STEP_SUMMARY
+          echo "- **GitHub Pages (Direct .APK):** [${{ steps.deployment.outputs.page_url }}JCVcreatives-Photobooth-v3.0.apk](${{ steps.deployment.outputs.page_url }}JCVcreatives-Photobooth-v3.0.apk)" >> $GITHUB_STEP_SUMMARY

@@ -2179,21 +2179,28 @@ async function buildApk() {
 
   const finalApkBuf = buildAlignedSignedApk(allEntries, keyInfo);
 
-  // Write to dist/, dist/downloads/, public/, and public/downloads/ so BOTH dev and production serve the real signed binary APK
+  // Write to dist/ and dist/downloads/ so production & GitHub Pages serve the signed APK,
+  // and clean any duplicate .apk binaries from public/ so GitHub pushes stay fast and lightweight.
   fs.mkdirSync(distDir, { recursive: true });
   fs.mkdirSync(path.join(distDir, 'downloads'), { recursive: true });
-  fs.mkdirSync(publicDir, { recursive: true });
-  fs.mkdirSync(path.join(publicDir, 'downloads'), { recursive: true });
+
+  const stalePublicApks = [
+    path.join(publicDir, 'JCVcreatives-Photobooth.apk'),
+    path.join(publicDir, 'JCVcreatives-Photobooth-v3.0.apk'),
+    path.join(publicDir, 'downloads', 'JCVcreatives-Photobooth.apk'),
+    path.join(publicDir, 'downloads', 'JCVcreatives-Photobooth-v3.0.apk'),
+  ];
+  for (const stale of stalePublicApks) {
+    if (fs.existsSync(stale)) {
+      fs.rmSync(stale, { force: true });
+    }
+  }
 
   const targets = [
     path.join(distDir, 'JCVcreatives-Photobooth.apk'),
     path.join(distDir, 'JCVcreatives-Photobooth-v3.0.apk'),
     path.join(distDir, 'downloads', 'JCVcreatives-Photobooth.apk'),
     path.join(distDir, 'downloads', 'JCVcreatives-Photobooth-v3.0.apk'),
-    path.join(publicDir, 'JCVcreatives-Photobooth.apk'),
-    path.join(publicDir, 'JCVcreatives-Photobooth-v3.0.apk'),
-    path.join(publicDir, 'downloads', 'JCVcreatives-Photobooth.apk'),
-    path.join(publicDir, 'downloads', 'JCVcreatives-Photobooth-v3.0.apk'),
   ];
 
   for (const t of targets) {

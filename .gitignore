@@ -14,3 +14,5 @@ public/assets/aistudio/*.mp4
 public/assets/aistudio/*.mov
 public/assets/aistudio/IMG_*
 public/assets/aistudio/ScreenRecording*
+*.apk
+public/downloads/

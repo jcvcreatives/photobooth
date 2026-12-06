@@ -247,6 +247,13 @@ function apkPackageHeaderPlugin(): Plugin {
         res.setHeader('Content-Disposition', 'attachment; filename="JCVcreatives-Photobooth-v3.0.apk"');
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        const builtApkPath = path.resolve(import.meta.dirname, 'dist/JCVcreatives-Photobooth-v3.0.apk');
+        if (fs.existsSync(builtApkPath)) {
+          const buf = fs.readFileSync(builtApkPath);
+          res.setHeader('Content-Length', String(buf.length));
+          res.end(buf);
+          return;
+        }
       }
       next();
     });
