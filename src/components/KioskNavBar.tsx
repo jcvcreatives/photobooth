@@ -33,6 +33,7 @@ let fullscreenRequestPendingUntil = 0;
 let authorizedFullscreenExitUntil = 0;
 let cameraPermissionSuspendActive = false;
 let lastEditableInputInteractionUntil = 0;
+let lastScrollOrSwipeUntil = 0;
 
 function isEditableElement(el: Element | EventTarget | null): boolean {
   if (!el || typeof (el as HTMLElement).tagName !== 'string') return false;
@@ -293,6 +294,21 @@ export function resumeFullscreenAfterCameraPermission(): void {
   }
 }
 
+/**
+ * Marks a hardware picker dialog (Bluetooth / USB device chooser or OS Bluetooth Settings) active
+ * so Chrome/Android exiting HTML5 Fullscreen to show the Bluetooth dialog never triggers the jan27 modal
+ * and never consumes transient user gesture activation prior to requestDevice().
+ */
+export function prepareForHardwarePickerDialog(): void {
+  cameraPermissionSuspendActive = true;
+  authorizedFullscreenExitUntil = Date.now() + 60000;
+}
+
+export function finishHardwarePickerDialog(): void {
+  cameraPermissionSuspendActive = false;
+  authorizedFullscreenExitUntil = 0;
+}
+
 export function lockKioskFullscreen(hideMenu: boolean = true): void {
   authorizedFullscreenExitUntil = 0;
   safeStorageSet('jcv_fullscreen_locked', 'true');
@@ -361,16 +377,71 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     showExitPasswordModalRef.current = showExitPasswordModal;
   }, [showExitPasswordModal]);
 
-  // Track touches/focus on any <input> or <textarea> (such as the 1234 reprint PIN or voucher code input).
-  // On iPadOS Chrome/Safari, focusing an <input> causes WebKit to exit HTML5 Fullscreen so the iOS keyboard can open;
-  // tracking this prevents that keyboard-triggered exit from falsely opening the jan27 Full Screen Locked modal.
+  // Track touches/focus on any <input> or <textarea> AND track touch-scroll/swipe gestures.
+  // On iPadOS Chrome, scrolling inside a modal can trigger iPadOS Chrome's "Swipe down to exit" fullscreen gesture;
+  // tracking active scrolling and preventing downward overscroll at scrollTop === 0 stops the jan27 warning from popping up when scrolling!
   useEffect(() => {
+    let startX = 0;
+    let startY = 0;
+
     const recordEditableInteraction = (e: Event) => {
       if (isEditableElement(e.target)) {
         lastEditableInputInteractionUntil = Date.now() + 2500;
       }
     };
-    window.addEventListener('touchstart', recordEditableInteraction, {
+
+    const handleTouchStartCapture = (e: TouchEvent) => {
+      if (isEditableElement(e.target)) {
+        lastEditableInputInteractionUntil = Date.now() + 2500;
+      }
+      if (e.touches && e.touches.length > 0) {
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      }
+    };
+
+    const handleTouchMoveCapture = (e: TouchEvent) => {
+      if (!e.touches || e.touches.length === 0) return;
+      const curX = e.touches[0].clientX;
+      const curY = e.touches[0].clientY;
+      const dx = Math.abs(curX - startX);
+      const dy = Math.abs(curY - startY);
+      const deltaY = curY - startY;
+
+      if (dx > 6 || dy > 6) {
+        lastScrollOrSwipeUntil = Date.now() + 2200;
+      }
+
+      // If in HTML5 Fullscreen, prevent downward overscroll ("pull down") at the top of a modal/page
+      // so iPadOS Chrome does not interpret scrolling up inside a modal as "Swipe down to exit" fullscreen!
+      if (isDocumentFullscreen() && deltaY > 4 && e.cancelable) {
+        const targetEl = e.target as HTMLElement | null;
+        const scrollableParent = targetEl?.closest?.(
+          '[data-kiosk-scrollable="true"], [data-admin-scrollable="true"]'
+        ) as HTMLElement | null;
+        if (!scrollableParent || scrollableParent.scrollTop <= 1) {
+          e.preventDefault();
+        }
+      }
+    };
+
+    const handleScrollCapture = () => {
+      lastScrollOrSwipeUntil = Date.now() + 2200;
+    };
+
+    window.addEventListener('touchstart', handleTouchStartCapture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('touchmove', handleTouchMoveCapture, {
+      capture: true,
+      passive: false,
+    });
+    window.addEventListener('scroll', handleScrollCapture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('wheel', handleScrollCapture, {
       capture: true,
       passive: true,
     });
@@ -387,7 +458,10 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       passive: true,
     });
     return () => {
-      window.removeEventListener('touchstart', recordEditableInteraction, { capture: true });
+      window.removeEventListener('touchstart', handleTouchStartCapture, { capture: true });
+      window.removeEventListener('touchmove', handleTouchMoveCapture, { capture: true });
+      window.removeEventListener('scroll', handleScrollCapture, { capture: true });
+      window.removeEventListener('wheel', handleScrollCapture, { capture: true });
       window.removeEventListener('pointerdown', recordEditableInteraction, { capture: true });
       window.removeEventListener('mousedown', recordEditableInteraction, { capture: true });
       window.removeEventListener('focusin', recordEditableInteraction, { capture: true });
@@ -591,12 +665,13 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
           return;
         }
 
-        // If iPadOS Chrome exited HTML5 Fullscreen solely because the user tapped an <input>
-        // (such as "ENTER 1234 PASSWORD TO REPRINT" or "ENTER NUMERIC VOUCHER CODE") to open the virtual keyboard,
-        // keep the top menu bar hidden and do NOT pop up the jan27 Full Screen Locked modal!
+        // If iPadOS Chrome exited HTML5 Fullscreen because the user was scrolling/swiping content
+        // or tapped an <input> to open the keyboard, keep the top menu bar hidden and do NOT pop up the jan27 Full Screen Locked modal!
         if (
           !showExitPasswordModalRef.current &&
-          (isAnyEditableElementFocused() || Date.now() < lastEditableInputInteractionUntil)
+          (isAnyEditableElementFocused() ||
+            Date.now() < lastEditableInputInteractionUntil ||
+            Date.now() < lastScrollOrSwipeUntil)
         ) {
           setIsTopMenuHidden(true);
           setIsMaximizedLocked(true);

@@ -1291,6 +1291,9 @@ function buildClassesDex() {
       ...opIgetObj(0, 6, F_BR_BT),
       opIfNez(0, 'bt_format_name'),
       label('bt_check_adapter'),
+      ...opConst4(0, 0),
+      ...opIputObj(0, 6, F_BR_BT),
+      ...opIputObj(0, 6, F_BR_BTSOCK),
       ...opInvokeStatic(M_BT_DEFAULT, []),
       ...opMoveResultObj(0),
       opIfNez(0, 'bt_has_adapter'),
@@ -1342,7 +1345,6 @@ function buildClassesDex() {
       opIfEq(3, 4, 'bt_pass1_try'),
       opGoto('bt_pass1_loop'),
       label('bt_pass1_try'),
-      ...opIputObj(2, 6, F_BR_BT),
       ...opInvokeVirtual(M_BR_TRY_BT, [6, 2]),
       ...opMoveResult(3),
       opIfNez(3, 'bt_connected_ok'),
@@ -1350,10 +1352,8 @@ function buildClassesDex() {
       ...opMoveResult(3),
       opIfNez(3, 'bt_connected_ok'),
       opGoto('bt_pass1_loop'),
-      // Pass 2: Only try connecting RFCOMM socket to other bonded devices if Pass 1 did not already match a printer
+      // Pass 2: Try connecting RFCOMM socket to any other bonded device if Pass 1 did not connect a live socket
       label('bt_pass2_start'),
-      ...opIgetObj(2, 6, F_BR_BT),
-      opIfNez(2, 'bt_no_live_sock'),
       ...opInvokeInterface(M_SET_ITER, [0]),
       ...opMoveResultObj(1), // v1 = Iterator
       label('bt_pass2_loop'),
@@ -1371,10 +1371,7 @@ function buildClassesDex() {
       opIfNez(3, 'bt_connected_ok'),
       opGoto('bt_pass2_loop'),
       label('bt_no_live_sock'),
-      // If a paired IMAGING/UNCATEGORIZED printer was found in Pass 1, return its name
-      ...opIgetObj(0, 6, F_BR_BT),
-      opIfNez(0, 'bt_format_name'),
-      // Otherwise no printer is paired yet -> launch Android Bluetooth Settings so user can pair VOZY G80
+      // No live printer socket connected -> launch Android Bluetooth Settings so user can pair/connect VOZY G80
       ...opNewInstance(1, T_INTENT),
       ...opConstStr(2, S_ACT_BT_SET),
       ...opInvokeDirect(M_INTENT_INIT, [1, 2]),

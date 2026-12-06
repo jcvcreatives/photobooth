@@ -7,6 +7,10 @@ import { ThermalPrinterConfig, PrinterConnectionType } from '../types';
 import { soundEffects } from './soundEffects';
 import { safeStorageGet, safeStorageSet } from './storage';
 import { prependCustomHeaderToCanvas } from './frameTemplates';
+import {
+  prepareForHardwarePickerDialog,
+  finishHardwarePickerDialog,
+} from '../components/KioskNavBar';
 
 export type PrinterErrorCategory =
   | 'none'
@@ -869,124 +873,156 @@ class ThermalPrinterService {
     }
   }
 
+  public openDeviceBluetoothSettings(): boolean {
+    prepareForHardwarePickerDialog();
+    try {
+      if (typeof window !== 'undefined' && window.AndroidPrinter?.openBluetoothSettings) {
+        window.AndroidPrinter.openBluetoothSettings();
+        return true;
+      }
+      if (typeof navigator !== 'undefined' && typeof document !== 'undefined') {
+        const ua = navigator.userAgent || '';
+        const isAndroid = /Android/i.test(ua);
+        const isIOS =
+          /iPad|iPhone|iPod/i.test(ua) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+        if (isAndroid) {
+          const a = document.createElement('a');
+          a.href = 'intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          return true;
+        }
+        if (isIOS) {
+          const a = document.createElement('a');
+          a.href = 'App-Prefs:root=Bluetooth';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          return true;
+        }
+      }
+    } catch {
+      // Ignore navigation errors on restricted browsers
+    }
+    return false;
+  }
+
   // 4. Wireless Bluetooth (Native Android Classic SPP + Web Bluetooth BLE)
   public async connectBluetooth(): Promise<boolean> {
     this.disconnect();
     this.explicitVirtualMode = false;
     safeStorageSet('snapkiosk_virtual_explicit', 'false');
-
-    // Check Native Android Bluetooth SPP Bridge first (for Android 7+ APK)
-    if (typeof window !== 'undefined' && window.AndroidPrinter?.connectBluetooth) {
-      try {
-        const res = window.AndroidPrinter.connectBluetooth();
-        if (res && res.startsWith('OK:')) {
-          const devName = res.slice(3) || 'VOZY G80 (Bluetooth)';
-          this.nativeBluetoothActive = true;
-          this.currentStatus = {
-            isConnected: true,
-            connectionType: 'bluetooth',
-            deviceName: devName,
-            details: 'Connected via Native Android Bluetooth SPP (12h Keep-Alive)',
-          };
-          safeStorageSet('snapkiosk_printer_type', 'bluetooth');
-          safeStorageSet('snapkiosk_printer_name', devName);
-          this.notify();
-          return true;
-        } else if (res && res.startsWith('FALLBACK:')) {
-          safeStorageSet('snapkiosk_printer_type', 'bluetooth');
-          try {
-            window.AndroidPrinter.openBluetoothSettings?.();
-          } catch {}
-          // If running inside Android APK WebView where navigator.bluetooth is not exposed,
-          // guide the operator to pair the printer once in Android Settings -> Bluetooth
-          if (typeof navigator === 'undefined' || !('bluetooth' in navigator) || !navigator.bluetooth) {
-            this.currentStatus = {
-              isConnected: false,
-              connectionType: 'bluetooth',
-              deviceName: 'Pair VOZY G80 in Android Bluetooth Settings',
-              error:
-                'Android Bluetooth Settings opened — tap your printer (VOZY G80 / Gprinter) to pair (PIN 0000 or 1234), then switch back to this app and it will connect automatically!',
-            };
-            this.notify();
-            return false;
-          }
-        } else if (res) {
-          this.currentStatus = {
-            isConnected: false,
-            connectionType: 'bluetooth',
-            deviceName: 'Bluetooth Printer',
-            error: res.replace(/^ERR:/, ''),
-          };
-          this.notify();
-          return false;
-        }
-      } catch {
-        // Continue to Web Bluetooth
-      }
-    }
-
-    if (typeof navigator === 'undefined' || !('bluetooth' in navigator) || !navigator.bluetooth) {
-      // Check if a USB OTG cable is actually plugged in on Android APK
-      if (typeof window !== 'undefined' && window.AndroidPrinter?.hasUsbPrinter?.()) {
-        return await this.connectUSB();
-      }
-      this.currentStatus = {
-        isConnected: false,
-        connectionType: 'bluetooth',
-        deviceName: 'Bluetooth Unavailable in This View',
-        error:
-          'Install the latest Android .APK (v3.0) for direct Bluetooth & USB printing, or open the app URL in Chrome browser.',
-      };
-      this.notify();
-      return false;
-    }
+    prepareForHardwarePickerDialog();
 
     try {
-      const device = await navigator.bluetooth.requestDevice({
-        acceptAllDevices: true,
-        optionalServices: BLE_PRINTER_SERVICES,
-      });
-
-      if (!device.gatt) {
-        throw new Error('Selected Bluetooth device does not expose GATT services.');
+      // Check Native Android Bluetooth SPP Bridge first (for Android 7+ APK)
+      if (typeof window !== 'undefined' && window.AndroidPrinter?.connectBluetooth) {
+        try {
+          const res = window.AndroidPrinter.connectBluetooth();
+          if (res && res.startsWith('OK:')) {
+            const devName = res.slice(3) || 'VOZY G80 (Bluetooth)';
+            this.nativeBluetoothActive = true;
+            this.currentStatus = {
+              isConnected: true,
+              connectionType: 'bluetooth',
+              deviceName: devName,
+              details: 'Connected via Native Android Bluetooth SPP (12h Keep-Alive)',
+            };
+            safeStorageSet('snapkiosk_printer_type', 'bluetooth');
+            safeStorageSet('snapkiosk_printer_name', devName);
+            this.notify();
+            return true;
+          } else {
+            safeStorageSet('snapkiosk_printer_type', 'bluetooth');
+            try {
+              window.AndroidPrinter.openBluetoothSettings?.();
+            } catch {}
+            // If running inside Android APK WebView where navigator.bluetooth is not exposed,
+            // guide the operator to pair the printer once in Android Settings -> Bluetooth
+            if (typeof navigator === 'undefined' || !('bluetooth' in navigator) || !navigator.bluetooth) {
+              this.currentStatus = {
+                isConnected: false,
+                connectionType: 'bluetooth',
+                deviceName: 'Pair VOZY G80 in Bluetooth Settings',
+                error:
+                  'Bluetooth Settings opened — tap your printer (VOZY G80 / Gprinter) to pair (PIN 0000 or 1234), then switch back to this app and it will connect automatically!',
+              };
+              this.notify();
+              return false;
+            }
+          }
+        } catch {
+          // Continue to Web Bluetooth
+        }
       }
 
-      const writeChar = await this.openBluetoothGattCharacteristic(device);
-
-      if (!writeChar) {
-        throw new Error(
-          'Could not find writable BLE characteristic. If this is a Bluetooth Classic printer, pair it in Android Settings → Bluetooth and use the Android APK.'
-        );
+      if (typeof navigator === 'undefined' || !('bluetooth' in navigator) || !navigator.bluetooth) {
+        this.openDeviceBluetoothSettings();
+        this.currentStatus = {
+          isConnected: false,
+          connectionType: 'bluetooth',
+          deviceName: 'Bluetooth Settings Opened — Pair Printer',
+          error:
+            'Opening Bluetooth Settings — pair or reconnect your thermal printer (VOZY G80 / PIN 0000 or 1234) in Bluetooth Settings, or use Chrome on Android / the Android .APK (v3.0) for direct Bluetooth printing.',
+        };
+        this.notify();
+        return false;
       }
 
-      this.bluetoothDevice = device;
-      this.bluetoothCharacteristic = writeChar;
-      this.attachBluetoothDisconnectListener(device);
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: BLE_PRINTER_SERVICES,
+        });
 
-      const connectedName = device.name || 'VOZY G80 (Bluetooth)';
-      this.currentStatus = {
-        isConnected: true,
-        connectionType: 'bluetooth',
-        deviceName: connectedName,
-        details: 'Remembered & Connected • Auto-Wake Active',
-      };
-      safeStorageSet('snapkiosk_printer_type', 'bluetooth');
-      safeStorageSet('snapkiosk_printer_name', connectedName);
-      if (device.id) {
-        safeStorageSet('snapkiosk_printer_id', device.id);
+        if (!device.gatt) {
+          throw new Error('Selected Bluetooth device does not expose GATT services.');
+        }
+
+        const writeChar = await this.openBluetoothGattCharacteristic(device);
+
+        if (!writeChar) {
+          throw new Error(
+            'Could not find writable BLE characteristic. If this is a Bluetooth Classic printer, pair it in Bluetooth Settings and use the Android APK.'
+          );
+        }
+
+        this.bluetoothDevice = device;
+        this.bluetoothCharacteristic = writeChar;
+        this.attachBluetoothDisconnectListener(device);
+
+        const connectedName = device.name || 'VOZY G80 (Bluetooth)';
+        this.currentStatus = {
+          isConnected: true,
+          connectionType: 'bluetooth',
+          deviceName: connectedName,
+          details: 'Remembered & Connected • Auto-Wake Active',
+        };
+        safeStorageSet('snapkiosk_printer_type', 'bluetooth');
+        safeStorageSet('snapkiosk_printer_name', connectedName);
+        if (device.id) {
+          safeStorageSet('snapkiosk_printer_id', device.id);
+        }
+        this.notify();
+        return true;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.currentStatus = {
+          isConnected: false,
+          connectionType: 'bluetooth',
+          deviceName: 'Bluetooth Printer',
+          error: msg,
+        };
+        this.notify();
+        return false;
       }
-      this.notify();
-      return true;
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.currentStatus = {
-        isConnected: false,
-        connectionType: 'bluetooth',
-        deviceName: 'Bluetooth Printer',
-        error: msg,
-      };
-      this.notify();
-      return false;
+    } finally {
+      finishHardwarePickerDialog();
     }
   }
 
@@ -1096,106 +1132,111 @@ class ThermalPrinterService {
     this.disconnect();
     this.explicitVirtualMode = false;
     safeStorageSet('snapkiosk_virtual_explicit', 'false');
+    prepareForHardwarePickerDialog();
 
-    // A. Check Native Android USB Host Bridge first (for Android 7+ APK with USB OTG cable)
-    if (typeof window !== 'undefined' && window.AndroidPrinter?.connectUsb) {
-      try {
-        const res = window.AndroidPrinter.connectUsb();
-        if (res && res.startsWith('OK:')) {
-          const usbName = res.slice(3) || 'VOZY G80 (USB OTG)';
-          this.nativeUsbActive = true;
-          this.currentStatus = {
-            isConnected: true,
-            connectionType: 'usb',
-            deviceName: usbName,
-            details: 'Connected via Native Android USB OTG Host',
-          };
-          safeStorageSet('snapkiosk_printer_type', 'usb');
-          safeStorageSet('snapkiosk_printer_name', usbName);
-          this.notify();
-          return true;
-        } else if (res && (res.startsWith('PENDING:') || res.includes('tap Allow'))) {
-          safeStorageSet('snapkiosk_printer_type', 'usb');
+    try {
+      // A. Check Native Android USB Host Bridge first (for Android 7+ APK with USB OTG cable)
+      if (typeof window !== 'undefined' && window.AndroidPrinter?.connectUsb) {
+        try {
+          const res = window.AndroidPrinter.connectUsb();
+          if (res && res.startsWith('OK:')) {
+            const usbName = res.slice(3) || 'VOZY G80 (USB OTG)';
+            this.nativeUsbActive = true;
+            this.currentStatus = {
+              isConnected: true,
+              connectionType: 'usb',
+              deviceName: usbName,
+              details: 'Connected via Native Android USB OTG Host',
+            };
+            safeStorageSet('snapkiosk_printer_type', 'usb');
+            safeStorageSet('snapkiosk_printer_name', usbName);
+            this.notify();
+            return true;
+          } else if (res && (res.startsWith('PENDING:') || res.includes('tap Allow'))) {
+            safeStorageSet('snapkiosk_printer_type', 'usb');
+            this.currentStatus = {
+              isConnected: false,
+              connectionType: 'usb',
+              deviceName: 'Tap "OK" / "Allow" on Android USB Popup',
+              details: 'Waiting for Android USB OTG permission confirmation...',
+              error: 'Please tap "OK" or "Allow" on the Android USB permission dialog on screen — it will connect automatically!',
+            };
+            this.notify();
+            this.startAndroidUsbPermissionPolling();
+            return false;
+          } else if (res && res.startsWith('ERR:')) {
+            this.currentStatus = {
+              isConnected: false,
+              connectionType: 'usb',
+              deviceName: 'No USB Printer Detected on OTG Cord',
+              error: `${res.replace(/^ERR:/, '')}. Check that your USB OTG adapter is firmly plugged into the tablet and the VOZY G80 printer is powered ON.`,
+            };
+            this.notify();
+            return false;
+          }
+        } catch {
+          // Fall through to WebUSB
+        }
+      }
+
+      // B. Try WebUSB (shows ALL connected USB devices so any USB printer can be chosen)
+      if (typeof navigator !== 'undefined' && 'usb' in navigator && navigator.usb) {
+        try {
+          const device = await navigator.usb.requestDevice({ filters: [] });
+          return await this.openAndClaimUsbDevice(device);
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          // If Windows/Mac OS driver locked the USB interface ("Access denied" or "Unable to claim interface"),
+          // automatically switch to System OS USB Driver / Silent Bridge so it still prints!
+          if (
+            msg.toLowerCase().includes('access denied') ||
+            msg.toLowerCase().includes('claiminterface') ||
+            msg.toLowerCase().includes('unable to claim')
+          ) {
+            await this.probeSilentBridge();
+            this.currentStatus = {
+              isConnected: true,
+              connectionType: 'system',
+              deviceName: this.silentBridgePrinterName
+                ? `${this.silentBridgePrinterName} (Auto-Print Ready)`
+                : 'USB Printer (OS Driver Connected)',
+              details: this.silentBridgeActive
+                ? 'Silent Direct Spooler Active — Prints automatically with no pop-up window'
+                : 'OS driver is managing this USB cable — routed through System Print Spooler.',
+            };
+            safeStorageSet('snapkiosk_printer_type', 'system');
+            this.notify();
+            return true;
+          }
+
           this.currentStatus = {
             isConnected: false,
             connectionType: 'usb',
-            deviceName: 'Tap "OK" / "Allow" on Android USB Popup',
-            details: 'Waiting for Android USB OTG permission confirmation...',
-            error: 'Please tap "OK" or "Allow" on the Android USB permission dialog on screen — it will connect automatically!',
-          };
-          this.notify();
-          this.startAndroidUsbPermissionPolling();
-          return false;
-        } else if (res && res.startsWith('ERR:')) {
-          this.currentStatus = {
-            isConnected: false,
-            connectionType: 'usb',
-            deviceName: 'No USB Printer Detected on OTG Cord',
-            error: `${res.replace(/^ERR:/, '')}. Check that your USB OTG adapter is firmly plugged into the tablet and the VOZY G80 printer is powered ON.`,
+            deviceName: 'USB Printer',
+            error: msg,
           };
           this.notify();
           return false;
         }
-      } catch {
-        // Fall through to WebUSB
       }
-    }
 
-    // B. Try WebUSB (shows ALL connected USB devices so any USB printer can be chosen)
-    if (typeof navigator !== 'undefined' && 'usb' in navigator && navigator.usb) {
-      try {
-        const device = await navigator.usb.requestDevice({ filters: [] });
-        return await this.openAndClaimUsbDevice(device);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        // If Windows/Mac OS driver locked the USB interface ("Access denied" or "Unable to claim interface"),
-        // automatically switch to System OS USB Driver / Silent Bridge so it still prints!
-        if (
-          msg.toLowerCase().includes('access denied') ||
-          msg.toLowerCase().includes('claiminterface') ||
-          msg.toLowerCase().includes('unable to claim')
-        ) {
-          await this.probeSilentBridge();
-          this.currentStatus = {
-            isConnected: true,
-            connectionType: 'system',
-            deviceName: this.silentBridgePrinterName
-              ? `${this.silentBridgePrinterName} (Auto-Print Ready)`
-              : 'USB Printer (OS Driver Connected)',
-            details: this.silentBridgeActive
-              ? 'Silent Direct Spooler Active — Prints automatically with no pop-up window'
-              : 'OS driver is managing this USB cable — routed through System Print Spooler.',
-          };
-          safeStorageSet('snapkiosk_printer_type', 'system');
-          this.notify();
-          return true;
-        }
-
-        this.currentStatus = {
-          isConnected: false,
-          connectionType: 'usb',
-          deviceName: 'USB Printer',
-          error: msg,
-        };
-        this.notify();
-        return false;
+      // C. If WebUSB is not available in this browser, try Web Serial (USB COM port)
+      if (typeof navigator !== 'undefined' && 'serial' in navigator) {
+        return await this.connectSerial(this.serialBaudRate);
       }
-    }
 
-    // C. If WebUSB is not available in this browser, try Web Serial (USB COM port)
-    if (typeof navigator !== 'undefined' && 'serial' in navigator) {
-      return await this.connectSerial(this.serialBaudRate);
+      this.currentStatus = {
+        isConnected: false,
+        connectionType: 'usb',
+        deviceName: 'Direct USB Unavailable in This View',
+        error:
+          'Direct WebUSB is not available in this view. Open the app directly in Chrome or install the Android .APK for direct USB OTG & Bluetooth printing.',
+      };
+      this.notify();
+      return false;
+    } finally {
+      finishHardwarePickerDialog();
     }
-
-    this.currentStatus = {
-      isConnected: false,
-      connectionType: 'usb',
-      deviceName: 'Direct USB Unavailable in This View',
-      error:
-        'Direct WebUSB is not available in this view. Open the app directly in Chrome or install the Android .APK for direct USB OTG & Bluetooth printing.',
-    };
-    this.notify();
-    return false;
   }
 
   // 6. Connect via USB-Serial Cord (Web Serial API for CH340, CP210x, PL2303, FTDI USB printers)
@@ -1203,44 +1244,49 @@ class ThermalPrinterService {
     this.disconnect();
     this.serialBaudRate = Number(baudRate) || 9600;
     safeStorageSet('snapkiosk_printer_baud', String(this.serialBaudRate));
-
-    const nav = navigator as any;
-    if (typeof navigator === 'undefined' || !('serial' in navigator) || !nav.serial) {
-      this.currentStatus = {
-        isConnected: false,
-        connectionType: 'serial',
-        deviceName: 'Web Serial Not Supported',
-        error:
-          'Web Serial is only available in desktop Chrome/Edge. Use "USB Cord (Direct)" or "Universal USB / Wireless System Printer".',
-      };
-      this.notify();
-      return false;
-    }
+    prepareForHardwarePickerDialog();
 
     try {
-      const port = await nav.serial.requestPort();
-      await port.open({ baudRate: this.serialBaudRate });
-      this.serialPort = port;
+      const nav = navigator as any;
+      if (typeof navigator === 'undefined' || !('serial' in navigator) || !nav.serial) {
+        this.currentStatus = {
+          isConnected: false,
+          connectionType: 'serial',
+          deviceName: 'Web Serial Not Supported',
+          error:
+            'Web Serial is only available in desktop Chrome/Edge. Use "USB Cord (Direct)" or "Universal USB / Wireless System Printer".',
+        };
+        this.notify();
+        return false;
+      }
 
-      this.currentStatus = {
-        isConnected: true,
-        connectionType: 'serial',
-        deviceName: `USB-Serial Printer (${this.serialBaudRate} baud)`,
-        details: 'Connected via USB COM / Serial Port',
-      };
-      safeStorageSet('snapkiosk_printer_type', 'serial');
-      this.notify();
-      return true;
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.currentStatus = {
-        isConnected: false,
-        connectionType: 'serial',
-        deviceName: 'USB-Serial Printer',
-        error: msg,
-      };
-      this.notify();
-      return false;
+      try {
+        const port = await nav.serial.requestPort();
+        await port.open({ baudRate: this.serialBaudRate });
+        this.serialPort = port;
+
+        this.currentStatus = {
+          isConnected: true,
+          connectionType: 'serial',
+          deviceName: `USB-Serial Printer (${this.serialBaudRate} baud)`,
+          details: 'Connected via USB COM / Serial Port',
+        };
+        safeStorageSet('snapkiosk_printer_type', 'serial');
+        this.notify();
+        return true;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.currentStatus = {
+          isConnected: false,
+          connectionType: 'serial',
+          deviceName: 'USB-Serial Printer',
+          error: msg,
+        };
+        this.notify();
+        return false;
+      }
+    } finally {
+      finishHardwarePickerDialog();
     }
   }
 

@@ -39,7 +39,7 @@ try {
   // Ignore
 }
 
-const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v49';
+const OFFLINE_CACHE_NAME = 'jcv-kiosk-offline-v50';
 
 // Immediately purge any stale caches from previous versions so newly deployed updates take effect right away
 try {

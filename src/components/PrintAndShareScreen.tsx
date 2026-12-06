@@ -228,15 +228,6 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
       }
     });
 
-    // Check if paper roll telemetry is already depleted (0%)
-    if (currentPaper <= 0) {
-      triggerPrinterErrorState(
-        'Thermal paper roll is empty (0% remaining). Load a fresh thermal paper roll and tap Reprint.',
-        'paper_out',
-        true
-      );
-    }
-
     // Automatically print 1 copy (1 Voucher = 1 Print Copy) to connected printer on session completion
     if (!hasAutoPrintedRef.current) {
       hasAutoPrintedRef.current = true;
@@ -1356,20 +1347,20 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                 ],
               };
 
-        const isErrorActive = Boolean(printerErrorReport) || !liveStatus.isConnected || paperLevelPercent <= 0;
+        const isErrorActive = Boolean(printerErrorReport) || !liveStatus.isConnected;
 
         return (
-          <div className="fixed inset-0 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-fadeIn">
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 z-50 animate-fadeIn">
             <div
               data-kiosk-scrollable="true"
               data-admin-scrollable="true"
               style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
-              className="bg-[#faf8f5] rounded-3xl p-4 sm:p-5 max-w-md w-full max-h-[92dvh] overflow-y-auto shadow-2xl border border-zinc-200 flex flex-col text-left"
+              className="bg-[#faf8f5] rounded-3xl p-3.5 sm:p-4 max-w-md w-full max-h-[94dvh] overflow-y-auto shadow-2xl border border-zinc-200 flex flex-col text-left"
             >
               {/* Top Modal Bar */}
-              <div className="w-full flex items-center justify-between mb-2">
+              <div className="w-full flex items-center justify-between mb-1.5">
                 <div
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] uppercase font-mono font-extrabold tracking-wider border ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] uppercase font-mono font-extrabold tracking-wider border ${
                     isErrorActive
                       ? 'bg-rose-100 border-rose-300 text-rose-800'
                       : 'bg-emerald-100 border-emerald-300 text-emerald-800'
@@ -1381,8 +1372,6 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                       <span>
                         {activeCategory === 'paper_jam'
                           ? 'Paper Jam Detected'
-                          : activeCategory === 'paper_out'
-                          ? 'Paper Empty'
                           : 'Printer Pause'}
                       </span>
                     </>
@@ -1404,19 +1393,19 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
               </div>
 
               {/* Friendly Gen Z Customer Reassurance & Call Gobble Haus Crew Card */}
-              <div className="bg-gradient-to-br from-amber-50 via-orange-50/80 to-rose-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-3 shadow-xs">
+              <div className="bg-gradient-to-br from-amber-50 via-orange-50/80 to-rose-50 border-2 border-amber-300 rounded-2xl p-2.5 sm:p-3 mb-2 shadow-xs">
                 <div className="flex items-start gap-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-zinc-950 text-white flex items-center justify-center text-lg shrink-0 shadow-xs">
+                  <div className="w-9 h-9 rounded-2xl bg-zinc-950 text-white flex items-center justify-center text-base shrink-0 shadow-xs">
                     🫶
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/90 text-amber-950 text-[9.5px] font-mono font-extrabold uppercase tracking-wider mb-1">
+                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/90 text-amber-950 text-[9px] font-mono font-extrabold uppercase tracking-wider mb-0.5">
                       <span>✨ Don&apos;t Panic Bestie • Snaps 100% Saved</span>
                     </div>
-                    <h3 className="text-sm sm:text-base font-black text-zinc-950 leading-tight">
+                    <h3 className="text-xs sm:text-sm font-black text-zinc-950 leading-tight">
                       No receipt came out or printer paused? 🥺
                     </h3>
-                    <p className="text-[11.5px] text-zinc-700 mt-1 leading-relaxed">
+                    <p className="text-[11px] text-zinc-700 mt-0.5 leading-snug">
                       Our thermal printer just needs a quick vibe check ({activeInfo.title.toLowerCase()}). Tap the button below to chime our friendly <strong>Gobble Haus crew</strong> — we&apos;ll hop right over and print your strip fresh! 🍗🍦
                     </p>
                   </div>
@@ -1425,7 +1414,7 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleCallGobbleHausStaff}
-                  className={`mt-2.5 w-full py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs transition ${
+                  className={`mt-2 w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs transition ${
                     staffCallNotified
                       ? 'bg-amber-400 text-zinc-950 border-2 border-zinc-900'
                       : 'bg-zinc-950 hover:bg-zinc-800 text-white'
@@ -1441,28 +1430,28 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
               </div>
 
               {/* Technical Detected Issue Summary for Staff / Quick Check */}
-              <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
-                <span className="text-[11px] font-extrabold text-zinc-900 uppercase tracking-wide font-mono">
+              <div className="flex items-center justify-between gap-2 mb-1 px-0.5">
+                <span className="text-[10.5px] font-extrabold text-zinc-900 uppercase tracking-wide font-mono">
                   👨‍🍳 Gobble Haus Staff Quick Fix &amp; Reprint
                 </span>
                 <span className="text-[10px] font-semibold text-zinc-500">
                   {activeInfo.title}
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-600 mb-2.5 leading-snug">
+              <p className="text-[11px] text-zinc-600 mb-2 leading-snug">
                 {printerErrorReport?.message || activeInfo.message}
               </p>
 
-              {/* Live Hardware & Paper Roll Status Grid */}
-              <div className="grid grid-cols-2 gap-2 mb-3">
-                <div className="bg-white rounded-2xl p-2.5 border border-zinc-200 shadow-2xs">
+              {/* Live Bluetooth Printer Connection Card (Paper Roll Sensor Removed) */}
+              <div className="bg-white rounded-2xl p-2.5 border border-zinc-200 shadow-2xs mb-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-mono uppercase text-zinc-400 font-bold">
-                    Printer Connection
+                    Bluetooth Printer Connection
                   </div>
                   <div className="text-xs font-extrabold text-zinc-900 truncate mt-0.5">
-                    {liveStatus.deviceName || 'Thermal Printer'}
+                    {liveStatus.deviceName || 'VOZY G80 (Bluetooth)'}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-1">
+                  <div className="flex items-center gap-1.5 mt-0.5">
                     <span
                       className={`w-2 h-2 rounded-full ${
                         liveStatus.isConnected && !printerErrorReport
@@ -1478,54 +1467,23 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                       }`}
                     >
                       {liveStatus.isConnected && !printerErrorReport
-                        ? `Connected (${liveStatus.connectionType.toUpperCase()})`
-                        : `Check ${liveStatus.connectionType.toUpperCase()} Link`}
+                        ? 'Connected (BLUETOOTH)'
+                        : 'Check BLUETOOTH Link'}
                     </span>
                   </div>
                 </div>
-
-                <div className="bg-white rounded-2xl p-2.5 border border-zinc-200 shadow-2xs flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono uppercase text-zinc-400 font-bold">
-                      Paper Roll Sensor
-                    </span>
-                    <span
-                      className={`text-[10.5px] font-mono font-extrabold ${
-                        paperLevelPercent <= 15 ? 'text-rose-600' : 'text-zinc-800'
-                      }`}
-                    >
-                      {paperLevelPercent}%
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden my-1">
-                    <div
-                      style={{ width: `${Math.max(4, Math.min(100, paperLevelPercent))}%` }}
-                      className={`h-full rounded-full transition-all ${
-                        paperLevelPercent <= 15
-                          ? 'bg-rose-500'
-                          : paperLevelPercent <= 35
-                          ? 'bg-amber-500'
-                          : 'bg-emerald-500'
-                      }`}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleMarkPaperReloadedAndJamCleared}
-                    className="text-[10px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg py-0.5 px-2 text-center cursor-pointer transition"
-                  >
-                    ✓ Paper Reloaded / Jam Cleared
-                  </button>
+                <div className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
+                  <Bluetooth className="w-4 h-4 text-sky-600" />
                 </div>
               </div>
 
-              {/* Diagnostic Guide Switcher (Auto Detected / Paper Jam Steps / Connection Steps) */}
-              <div className="flex items-center gap-1 bg-zinc-200/70 p-1 rounded-xl text-[11px] font-bold mb-2">
+              {/* Diagnostic Guide Switcher (Auto Detected / Paper Jam Steps / Bluetooth Fix) */}
+              <div className="flex items-center gap-1 bg-zinc-200/70 p-1 rounded-xl text-[10.5px] font-bold mb-2">
                 {(
                   [
                     { id: 'auto', label: 'Detected Issue' },
                     { id: 'paper_jam', label: 'Paper Jam Fix' },
-                    { id: 'connection', label: 'USB / Bluetooth Fix' },
+                    { id: 'connection', label: 'Bluetooth Fix' },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -1547,13 +1505,13 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
               </div>
 
               {/* Step-by-Step Recovery Checklist */}
-              <div className="bg-white rounded-2xl p-3 border border-zinc-200 shadow-2xs space-y-1.5 mb-3">
-                <div className="text-[10.5px] font-mono uppercase tracking-wider font-extrabold text-zinc-500">
+              <div className="bg-white rounded-2xl p-2.5 border border-zinc-200 shadow-2xs space-y-1 mb-2">
+                <div className="text-[10px] font-mono uppercase tracking-wider font-extrabold text-zinc-500">
                   Quick Recovery Steps
                 </div>
                 {activeInfo.checklist.map((step, idx) => (
-                  <div key={idx} className="flex items-start gap-2 text-xs text-zinc-700 leading-snug">
-                    <span className="w-4 h-4 rounded-full bg-zinc-900 text-white text-[10px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  <div key={idx} className="flex items-start gap-2 text-[11px] text-zinc-700 leading-snug">
+                    <span className="w-4 h-4 rounded-full bg-zinc-900 text-white text-[9.5px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
                       {idx + 1}
                     </span>
                     <span>{step}</span>
@@ -1561,32 +1519,24 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                 ))}
               </div>
 
-              {/* Quick Hardware Re-Pairing Buttons (USB Cord & Bluetooth) */}
-              <div className="grid grid-cols-2 gap-2 mb-3">
+              {/* Quick Bluetooth Re-Pairing Button */}
+              <div className="mb-2">
                 <button
                   type="button"
+                  data-no-fullscreen-enforce="true"
                   disabled={isCheckingConnection || isPrinting}
                   onClick={() => handleQuickPairHardware('bluetooth')}
-                  className="py-2 px-2.5 rounded-xl border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition"
+                  className="w-full py-2.5 px-3 rounded-xl border border-sky-300 bg-white hover:bg-sky-50 text-zinc-900 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 transition shadow-2xs"
                 >
-                  <Bluetooth className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  <Bluetooth className="w-4 h-4 text-sky-600 shrink-0" />
                   <span>Reconnect Bluetooth</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isCheckingConnection || isPrinting}
-                  onClick={() => handleQuickPairHardware('usb')}
-                  className="py-2 px-2.5 rounded-xl border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition"
-                >
-                  <Usb className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Reconnect USB Cord</span>
                 </button>
               </div>
 
               {/* Live Diagnostic Status Message */}
               {diagnosticFeedback && (
                 <div
-                  className={`mb-3 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                  className={`mb-2 px-3 py-1.5 rounded-xl border text-[11px] font-semibold ${
                     diagnosticFeedback.startsWith('✓')
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : 'bg-amber-50 border-amber-200 text-amber-900'
@@ -1597,8 +1547,8 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
               )}
 
               {/* 1234 Password Input for Reprint Photo Now */}
-              <div className="mb-3 bg-white p-3 rounded-2xl border border-zinc-200 shadow-2xs">
-                <label className="block text-[10px] font-mono uppercase tracking-wider font-extrabold text-zinc-600 mb-1.5 text-center">
+              <div className="mb-2 bg-white p-2.5 rounded-2xl border border-zinc-200 shadow-2xs">
+                <label className="block text-[9.5px] font-mono uppercase tracking-wider font-extrabold text-zinc-600 mb-1 text-center">
                   🔒 Enter 1234 Password to Reprint Photo Now
                 </label>
                 <div className="relative">
@@ -1619,11 +1569,11 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                     }}
                     placeholder="ENTER 1234 PASSWORD..."
                     autoComplete="off"
-                    className="w-full pl-9 pr-4 py-2 rounded-xl border border-zinc-300 bg-zinc-50 focus:bg-white text-center tracking-widest font-mono text-xs font-bold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-black transition"
+                    className="w-full pl-9 pr-4 py-1.5 rounded-xl border border-zinc-300 bg-zinc-50 focus:bg-white text-center tracking-widest font-mono text-xs font-bold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-black transition"
                   />
                 </div>
                 {diagnosticPinError && (
-                  <p className="text-[11px] font-bold text-rose-600 text-center mt-1.5">
+                  <p className="text-[10.5px] font-bold text-rose-600 text-center mt-1">
                     {diagnosticPinError}
                   </p>
                 )}
@@ -1642,9 +1592,9 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                     type="button"
                     disabled={isCheckingConnection || isPrinting}
                     onClick={handleCheckPrinterConnection}
-                    className="py-3 px-3 rounded-full border-2 border-zinc-900 bg-white hover:bg-zinc-100 active:scale-98 text-zinc-900 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    className="py-2.5 px-3 rounded-full border-2 border-zinc-900 bg-white hover:bg-zinc-100 active:scale-98 text-zinc-900 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
                   >
-                    <RefreshCw className={`w-4 h-4 ${isCheckingConnection ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${isCheckingConnection ? 'animate-spin' : ''}`} />
                     <span>{isCheckingConnection ? 'Checking...' : 'Check Connection'}</span>
                   </button>
                 )}
@@ -1653,9 +1603,9 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
                   type="button"
                   disabled={isPrinting || isCheckingConnection}
                   onClick={handleDiagnosticReprintNow}
-                  className="py-3 px-3 rounded-full bg-black hover:bg-zinc-800 active:scale-98 text-white font-bold text-xs transition cursor-pointer shadow-md flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  className="py-2.5 px-3 rounded-full bg-black hover:bg-zinc-800 active:scale-98 text-white font-bold text-xs transition cursor-pointer shadow-md flex items-center justify-center gap-1.5 disabled:opacity-40"
                 >
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-3.5 h-3.5" />
                   <span>{isPrinting ? 'Reprinting...' : 'Reprint Photo Now'}</span>
                 </button>
               </div>
@@ -1663,7 +1613,7 @@ export const PrintAndShareScreen: React.FC<PrintAndShareScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPrinterDiagnosticModal(false)}
-                className="mt-3 text-center text-xs text-zinc-500 hover:text-zinc-900 font-medium cursor-pointer"
+                className="mt-2 text-center text-xs text-zinc-500 hover:text-zinc-900 font-medium cursor-pointer"
               >
                 Close Diagnostic Window
               </button>
