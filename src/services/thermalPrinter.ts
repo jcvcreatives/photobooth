@@ -125,11 +125,16 @@ class ThermalPrinterService {
   // Local Windows Silent Print Bridge (http://127.0.0.1:19100) for zero-popup automatic OS printing
   private silentBridgeActive = false;
   private silentBridgePrinterName = '';
+  private explicitVirtualMode = false;
 
   private currentStatus: PrinterDeviceStatus = {
-    isConnected: true,
-    connectionType: 'virtual',
-    deviceName: 'Virtual Thermal Printer (Built-in)',
+    isConnected: false,
+    connectionType: 'bluetooth',
+    deviceName: 'No Printer Connected',
+    errorCategory: 'disconnected',
+    error:
+      'No thermal printer connected. Connect your printer via Bluetooth or USB cord in Printer Settings.',
+    details: 'Tap Reconnect Bluetooth or Reconnect USB Cord to connect your thermal printer',
   };
 
   private listeners: ((status: PrinterDeviceStatus) => void)[] = [];
@@ -139,17 +144,27 @@ class ThermalPrinterService {
     const savedPort = safeStorageGet('snapkiosk_printer_port');
     const savedBaud = safeStorageGet('snapkiosk_printer_baud');
     const savedName = safeStorageGet('snapkiosk_printer_name');
+    this.explicitVirtualMode = safeStorageGet('snapkiosk_virtual_explicit') === 'true';
     if (savedIp) this.networkIp = savedIp;
     if (savedPort) this.networkPort = Number(savedPort) || 9100;
     if (savedBaud) this.serialBaudRate = Number(savedBaud) || 9600;
 
     const savedType = safeStorageGet('snapkiosk_printer_type') as PrinterConnectionType | null;
-    if (savedType === 'system') {
+    if (savedType === 'virtual' && this.explicitVirtualMode) {
       this.currentStatus = {
         isConnected: true,
+        connectionType: 'virtual',
+        deviceName: 'Virtual Thermal Printer (Simulator)',
+      };
+    } else if (savedType === 'system') {
+      this.currentStatus = {
+        isConnected: false,
         connectionType: 'system',
-        deviceName: savedName || 'Universal USB / Wireless System Printer',
-        details: 'Prints via OS / Browser Print Spooler (USB Cord, Wi-Fi, AirPrint, Mopria)',
+        deviceName: savedName || 'No Printer Connected (System Spooler)',
+        errorCategory: 'disconnected',
+        error:
+          'No thermal printer connected yet. Connect your printer via Bluetooth, USB cord, or 1-Click Auto-Print Bridge.',
+        details: 'Checking for connected USB / Bluetooth or Silent Print Bridge...',
       };
     } else if (savedType === 'network' && savedIp) {
       this.currentStatus = {
@@ -167,10 +182,12 @@ class ThermalPrinterService {
           ? 'VOZY G80 (USB Wired)'
           : `USB-Serial Printer (${this.serialBaudRate} baud)`);
       this.currentStatus = {
-        isConnected: true,
+        isConnected: false,
         connectionType: savedType,
         deviceName: fallbackLabel,
-        details: 'Remembered printer • Auto-reconnects on wake & print',
+        errorCategory: 'disconnected',
+        error: `${fallbackLabel} is not connected yet. Power ON the printer or check the cable, then tap Check Connection.`,
+        details: 'Remembered printer • Auto-reconnects when powered ON or plugged in',
       };
     }
 
@@ -644,26 +661,40 @@ class ThermalPrinterService {
   // 1. Virtual Simulator Mode
   public useVirtualPrinter() {
     this.disconnect();
+    this.explicitVirtualMode = true;
     this.currentStatus = {
       isConnected: true,
       connectionType: 'virtual',
       deviceName: 'Virtual Thermal Printer (Simulator)',
     };
     safeStorageSet('snapkiosk_printer_type', 'virtual');
+    safeStorageSet('snapkiosk_virtual_explicit', 'true');
     this.notify();
   }
 
   // 2. Universal System / OS Driver Mode (Works with ANY USB Cord or Wireless Printer in Windows/Mac/Android/iOS)
   public useSystemPrinter() {
     this.disconnect();
+    this.explicitVirtualMode = false;
+    safeStorageSet('snapkiosk_virtual_explicit', 'false');
     this.currentStatus = {
-      isConnected: true,
+      isConnected: this.silentBridgeActive,
       connectionType: 'system',
-      deviceName: 'Universal USB / Wireless System Printer',
+      deviceName: this.silentBridgeActive
+        ? `${this.silentBridgePrinterName || 'USB / System Printer'} (Auto-Print Ready)`
+        : 'Universal USB / Wireless System Printer',
       details: 'Works with any USB cord, Wi-Fi, AirPrint, Mopria, Inkjet, Laser, or Thermal OS driver',
+      ...(this.silentBridgeActive
+        ? {}
+        : {
+            errorCategory: 'disconnected' as PrinterErrorCategory,
+            error:
+              'System printer selected — connect USB/Bluetooth hardware or run 1-Click Auto-Print Setup.',
+          }),
     };
     safeStorageSet('snapkiosk_printer_type', 'system');
     this.notify();
+    this.probeSilentBridge().catch(() => {});
   }
 
   // 3. Wireless Wi-Fi / LAN IP Printer Mode
@@ -671,6 +702,8 @@ class ThermalPrinterService {
     const cleanIp = ip.trim() || '192.168.1.100';
     const cleanPort = Number(port) || 9100;
     this.disconnect();
+    this.explicitVirtualMode = false;
+    safeStorageSet('snapkiosk_virtual_explicit', 'false');
     this.networkIp = cleanIp;
     this.networkPort = cleanPort;
 
@@ -847,6 +880,8 @@ class ThermalPrinterService {
   // 4. Wireless Bluetooth (Native Android Classic SPP + Web Bluetooth BLE)
   public async connectBluetooth(): Promise<boolean> {
     this.disconnect();
+    this.explicitVirtualMode = false;
+    safeStorageSet('snapkiosk_virtual_explicit', 'false');
 
     // Check Native Android Bluetooth SPP Bridge first (for Android 7+ APK)
     if (typeof window !== 'undefined' && window.AndroidPrinter?.connectBluetooth) {
@@ -1067,6 +1102,8 @@ class ThermalPrinterService {
   // 5. Connect via USB Cord (Native Android UsbManager -> WebUSB -> Web Serial -> System Driver Fallback)
   public async connectUSB(): Promise<boolean> {
     this.disconnect();
+    this.explicitVirtualMode = false;
+    safeStorageSet('snapkiosk_virtual_explicit', 'false');
 
     // A. Check Native Android USB Host Bridge first (for Android 7+ APK with USB OTG cable)
     if (typeof window !== 'undefined' && window.AndroidPrinter?.connectUsb) {
@@ -1540,28 +1577,12 @@ class ThermalPrinterService {
       return { success: true };
     }
 
-    // 4. Zero-Popup Silent Completion (NEVER call window.print() so the browser print modal never opens!)
-    for (let c = 0; c < totalCopies; c++) {
-      const pct = 50 + Math.round(((c + 1) / totalCopies) * 45);
-      onProgress?.(
-        pct,
-        totalCopies > 1
-          ? `Printing copy ${c + 1} of ${totalCopies}...`
-          : 'Dispensing thermal photostrip...'
-      );
-      await new Promise((r) => setTimeout(r, 450));
-      if (c < totalCopies - 1) {
-        soundEffects.playPaperCut();
-        await new Promise((r) => setTimeout(r, 300));
-      }
-    }
-    onProgress?.(
-      100,
-      totalCopies > 1
-        ? `Printed ${totalCopies} copies!`
-        : 'Thermal strip ready!'
-    );
-    return { success: true };
+    // 4. No physical USB, Bluetooth, or Silent Print Bridge connected — report disconnected so Printer Settings modal appears
+    return {
+      success: false,
+      error:
+        'No thermal printer connected. Connect your printer via Bluetooth or USB cord in Printer Settings below, then tap Reprint Photo Now.',
+    };
   }
 
   /**
@@ -2512,11 +2533,69 @@ class ThermalPrinterService {
         };
       }
     } else if (mode === 'system') {
-      await this.probeSilentBridge();
-      reconnected = true;
+      const bridgeOk = await this.probeSilentBridge();
+      const usbOk = !bridgeOk ? await this.reconnectRememberedUsb() : false;
+      const btOk = !bridgeOk && !usbOk ? await this.reconnectRememberedBluetooth() : false;
+      reconnected = bridgeOk || usbOk || btOk;
+      if (!reconnected) {
+        const info = this.classifyPrinterError(
+          'No thermal printer connected. Connect your printer via Bluetooth, USB cord, or 1-Click Auto-Print Bridge.',
+          paperRemainingPercent
+        );
+        this.currentStatus = {
+          ...this.currentStatus,
+          isConnected: false,
+          error: info.message,
+          errorCategory: 'disconnected',
+        };
+        this.notify();
+        return {
+          healthy: false,
+          category: 'disconnected',
+          title: info.title,
+          message: info.message,
+          connectionType: mode,
+          deviceName,
+          paperRemainingPercent,
+          checklist: info.checklist,
+          timestamp: Date.now(),
+        };
+      }
     } else {
-      // Virtual mode
-      reconnected = true;
+      // Virtual mode: only treat as healthy if explicitly enabled by admin, otherwise check real hardware
+      if (this.explicitVirtualMode) {
+        reconnected = true;
+      } else {
+        const usbOk = await this.reconnectRememberedUsb();
+        const btOk = !usbOk ? await this.reconnectRememberedBluetooth() : false;
+        const bridgeOk = !usbOk && !btOk ? await this.probeSilentBridge() : false;
+        reconnected = usbOk || btOk || bridgeOk;
+        if (!reconnected) {
+          const info = this.classifyPrinterError(
+            'No thermal printer connected. Connect your printer via Bluetooth or USB cord below, then tap Reprint Photo Now.',
+            paperRemainingPercent
+          );
+          this.currentStatus = {
+            ...this.currentStatus,
+            isConnected: false,
+            deviceName: 'No Printer Connected',
+            error: info.message,
+            errorCategory: 'disconnected',
+          };
+          this.notify();
+          return {
+            healthy: false,
+            category: 'disconnected',
+            title: info.title,
+            message: info.message,
+            connectionType: mode,
+            deviceName: 'No Printer Connected',
+            paperRemainingPercent,
+            checklist: info.checklist,
+            timestamp: Date.now(),
+          };
+        }
+      }
     }
 
     // Connection verified healthy — clear any lingering error
@@ -3044,7 +3123,25 @@ class ThermalPrinterService {
       }
     }
 
-      // 6. Virtual Simulator Flow
+      // 6. Virtual Simulator Flow (only when explicitly enabled; otherwise attempt real hardware wake or report disconnected)
+      if (!this.explicitVirtualMode) {
+        const wokeUsb = await this.reconnectRememberedUsb();
+        const wokeBt = !wokeUsb ? await this.reconnectRememberedBluetooth() : false;
+        const wokeBridge = !wokeUsb && !wokeBt ? await this.probeSilentBridge() : false;
+        if (wokeUsb || wokeBt || wokeBridge) {
+          return await this.print(canvas, config, onProgress);
+        }
+        const noPrinterMsg =
+          'No thermal printer connected. Connect your printer via Bluetooth or USB cord in Printer Settings below, then tap Reprint Photo Now.';
+        const errCat = this.recordFailureStatus(noPrinterMsg);
+        return {
+          success: false,
+          previewDataUrl: hdPreviewUrl,
+          error: noPrinterMsg,
+          errorCategory: errCat,
+        };
+      }
+
       onProgress?.(60, copies > 1 ? `Simulating ${copies} thermal print copies...` : 'Simulating thermal print head feed...');
       await new Promise((r) => setTimeout(r, 700));
       onProgress?.(85, 'Cutting thermal paper strip...');
