@@ -32,6 +32,37 @@ interface KioskNavBarProps {
 let fullscreenRequestPendingUntil = 0;
 let authorizedFullscreenExitUntil = 0;
 let cameraPermissionSuspendActive = false;
+let lastEditableInputInteractionUntil = 0;
+
+function isEditableElement(el: Element | EventTarget | null): boolean {
+  if (!el || typeof (el as HTMLElement).tagName !== 'string') return false;
+  const htmlEl = el as HTMLElement;
+  const tag = htmlEl.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || htmlEl.isContentEditable) {
+    return true;
+  }
+  if (typeof htmlEl.closest === 'function') {
+    return Boolean(htmlEl.closest('input, textarea, select, [contenteditable="true"]'));
+  }
+  return false;
+}
+
+function isAnyEditableElementFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  return isEditableElement(document.activeElement);
+}
+
+function blurActiveEditableElement(): void {
+  try {
+    if (typeof document === 'undefined') return;
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && isEditableElement(activeEl) && typeof activeEl.blur === 'function') {
+      activeEl.blur();
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 export function isCameraPermissionSuspendActive(): boolean {
   return cameraPermissionSuspendActive;
@@ -88,9 +119,14 @@ export function enterBrowserFullscreenApi(_forceImmediate: boolean = false): voi
     if (isStandaloneOrNativeApk() || isDocumentFullscreen()) return;
 
     const now = Date.now();
-    if (now < fullscreenRequestPendingUntil) {
+    if (!_forceImmediate && now < fullscreenRequestPendingUntil) {
       return;
     }
+
+    // On iPadOS WebKit (Chrome / Safari), if an <input> remains focused when entering HTML5 Fullscreen,
+    // iPadOS immediately kicks the page back out of Fullscreen. Always blur any active <input> first.
+    blurActiveEditableElement();
+    lastEditableInputInteractionUntil = 0;
 
     const docEl = document.documentElement as any;
     const bodyEl = document.body as any;
@@ -319,6 +355,44 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
   const lastButtonActionTsRef = useRef<number>(0);
   const wasNativeFullscreenRef = useRef<boolean>(isDocumentFullscreen());
   const pendingStayFullscreenRef = useRef<boolean>(false);
+  const showExitPasswordModalRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    showExitPasswordModalRef.current = showExitPasswordModal;
+  }, [showExitPasswordModal]);
+
+  // Track touches/focus on any <input> or <textarea> (such as the 1234 reprint PIN or voucher code input).
+  // On iPadOS Chrome/Safari, focusing an <input> causes WebKit to exit HTML5 Fullscreen so the iOS keyboard can open;
+  // tracking this prevents that keyboard-triggered exit from falsely opening the jan27 Full Screen Locked modal.
+  useEffect(() => {
+    const recordEditableInteraction = (e: Event) => {
+      if (isEditableElement(e.target)) {
+        lastEditableInputInteractionUntil = Date.now() + 2500;
+      }
+    };
+    window.addEventListener('touchstart', recordEditableInteraction, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('pointerdown', recordEditableInteraction, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('mousedown', recordEditableInteraction, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('focusin', recordEditableInteraction, {
+      capture: true,
+      passive: true,
+    });
+    return () => {
+      window.removeEventListener('touchstart', recordEditableInteraction, { capture: true });
+      window.removeEventListener('pointerdown', recordEditableInteraction, { capture: true });
+      window.removeEventListener('mousedown', recordEditableInteraction, { capture: true });
+      window.removeEventListener('focusin', recordEditableInteraction, { capture: true });
+    };
+  }, []);
 
   // When the website opens (online OR offline without internet), lock auto-fullscreen state and attempt Fullscreen API
   useEffect(() => {
@@ -331,7 +405,11 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       const t2 = window.setTimeout(() => enterBrowserFullscreenApi(), 600);
 
       const handleAutoAttempt = () => {
-        if (safeStorageGet('jcv_fullscreen_locked') !== 'false') {
+        if (
+          safeStorageGet('jcv_fullscreen_locked') !== 'false' &&
+          !showExitPasswordModalRef.current &&
+          !isAnyEditableElementFocused()
+        ) {
           enterBrowserFullscreenApi();
         }
       };
@@ -377,11 +455,14 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     }
   }, [currentScreen, isNativeFullscreen]);
 
-  // Auto-enter browser fullscreen on touch/tap/click anywhere on the website (including while the jan27 password modal is open!).
-  // This ensures that if the user presses (X), any touch immediately snaps the browser back into Full Screen
-  // while keeping the jan27 password prompt open until jan27 is input.
+  // Auto-enter browser fullscreen on touch/tap/click on non-input elements when not inside the jan27 password form.
   useEffect(() => {
-    if (!isMaximizedLocked || isNativeFullscreen || isStandaloneOrNativeApk()) {
+    if (
+      !isMaximizedLocked ||
+      isNativeFullscreen ||
+      showExitPasswordModal ||
+      isStandaloneOrNativeApk()
+    ) {
       return;
     }
 
@@ -393,6 +474,13 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       if (target && target.closest('[data-no-fullscreen-enforce="true"]')) {
         return;
       }
+      // Never force HTML5 Fullscreen when the user taps an <input>, <textarea>, or <select>,
+      // because iPadOS WebKit must keep Fullscreen exited while the software keyboard is active.
+      if (isEditableElement(target)) {
+        lastEditableInputInteractionUntil = Date.now() + 2500;
+        return;
+      }
+
       safeStorageSet('jcv_fullscreen_locked', 'true');
       setIsTopMenuHidden(true);
 
@@ -421,10 +509,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       capture: true,
       passive: true,
     });
-    window.addEventListener('keydown', enforceFullscreenOnUserGesture, {
-      capture: true,
-      passive: true,
-    });
 
     return () => {
       window.removeEventListener('touchend', enforceFullscreenOnUserGesture, {
@@ -436,11 +520,8 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       window.removeEventListener('click', enforceFullscreenOnUserGesture, {
         capture: true,
       });
-      window.removeEventListener('keydown', enforceFullscreenOnUserGesture, {
-        capture: true,
-      });
     };
-  }, [isMaximizedLocked, isNativeFullscreen]);
+  }, [isMaximizedLocked, isNativeFullscreen, showExitPasswordModal]);
 
   useEffect(() => {
     if (secretTapCount === 0) return;
@@ -494,8 +575,9 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
 
       if (activeFs) {
         setIsTopMenuHidden(true);
-        if (pendingStayFullscreenRef.current) {
+        if (pendingStayFullscreenRef.current || showExitPasswordModalRef.current) {
           pendingStayFullscreenRef.current = false;
+          showExitPasswordModalRef.current = false;
           setShowExitPasswordModal(false);
           setExitPasswordInput('');
           setExitPasswordError(false);
@@ -509,6 +591,18 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
           return;
         }
 
+        // If iPadOS Chrome exited HTML5 Fullscreen solely because the user tapped an <input>
+        // (such as "ENTER 1234 PASSWORD TO REPRINT" or "ENTER NUMERIC VOUCHER CODE") to open the virtual keyboard,
+        // keep the top menu bar hidden and do NOT pop up the jan27 Full Screen Locked modal!
+        if (
+          !showExitPasswordModalRef.current &&
+          (isAnyEditableElementFocused() || Date.now() < lastEditableInputInteractionUntil)
+        ) {
+          setIsTopMenuHidden(true);
+          setIsMaximizedLocked(true);
+          return;
+        }
+
         // Only authorized if unlockKioskFullscreen() was explicitly called after verifying the jan27 password
         const isAuthorized = Date.now() < authorizedFullscreenExitUntil;
         if (isAuthorized) {
@@ -516,20 +610,17 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
           setIsMaximizedLocked(false);
         } else {
           // User pressed the browser's (X) button, swiped down, or pressed Escape while in Full Screen:
-          // Immediately attempt to snap back to Full Screen AND open the jan27 password modal!
+          // Lock the screen with the jan27 password modal!
           pendingStayFullscreenRef.current = false;
           safeStorageSet('jcv_fullscreen_locked', 'true');
           setIsTopMenuHidden(true);
           setIsMaximizedLocked(true);
-          setExitPasswordInput('');
-          setExitPasswordError(false);
-          setShowExitPasswordModal(true);
-          enterBrowserFullscreenApi(true);
-          window.setTimeout(() => {
-            if (!isDocumentFullscreen() && safeStorageGet('jcv_fullscreen_locked') !== 'false') {
-              enterBrowserFullscreenApi(true);
-            }
-          }, 30);
+          if (!showExitPasswordModalRef.current) {
+            showExitPasswordModalRef.current = true;
+            setExitPasswordInput('');
+            setExitPasswordError(false);
+            setShowExitPasswordModal(true);
+          }
         }
       }
     };
@@ -539,8 +630,9 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
         wasNativeFullscreenRef.current = true;
         setIsNativeFullscreen(true);
         setIsTopMenuHidden(true);
-        if (pendingStayFullscreenRef.current) {
+        if (pendingStayFullscreenRef.current || showExitPasswordModalRef.current) {
           pendingStayFullscreenRef.current = false;
+          showExitPasswordModalRef.current = false;
           setShowExitPasswordModal(false);
           setExitPasswordInput('');
           setExitPasswordError(false);
@@ -597,6 +689,8 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
     if (e) e.preventDefault();
     if (isExitPasswordValid(exitPasswordInput)) {
       pendingStayFullscreenRef.current = false;
+      showExitPasswordModalRef.current = false;
+      blurActiveEditableElement();
       soundEffects.playSuccessChime();
       setShowExitPasswordModal(false);
       setExitPasswordInput('');
@@ -606,7 +700,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       setIsTopMenuHidden(false);
     } else {
       pendingStayFullscreenRef.current = false;
-      enterBrowserFullscreenApi(true);
       soundEffects.playTap();
       setExitPasswordError(true);
       setExitPasswordInput('');
@@ -618,15 +711,18 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       e.stopPropagation();
     }
     pendingStayFullscreenRef.current = true;
-    // Call enterBrowserFullscreenApi(true) FIRST while transient user gesture activation is completely fresh!
+    // Blur any focused <input> first so iPadOS releases virtual keyboard focus before entering Full Screen
+    blurActiveEditableElement();
+    // Call enterBrowserFullscreenApi(true) immediately while transient user gesture activation is fresh
     enterBrowserFullscreenApi(true);
     safeStorageSet('jcv_fullscreen_locked', 'true');
     setIsMaximizedLocked(true);
     setIsTopMenuHidden(true);
-    // Only dismiss the modal if the browser is now actually in Full Screen;
+    // Only dismiss the modal once the browser is actually back in Full Screen;
     // never dismiss the modal into the minimized view without the jan27 password!
     if (isDocumentFullscreen() || isStandaloneOrNativeApk()) {
       pendingStayFullscreenRef.current = false;
+      showExitPasswordModalRef.current = false;
       setShowExitPasswordModal(false);
       setExitPasswordInput('');
       setExitPasswordError(false);
@@ -669,6 +765,7 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
 
     // Otherwise require jan27 password before exiting fullscreen
     soundEffects.playTap();
+    showExitPasswordModalRef.current = true;
     setExitPasswordInput('');
     setExitPasswordError(false);
     setShowExitPasswordModal(true);
@@ -771,30 +868,17 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
       {/* Password Gate Modal (jan27) when X button is pressed in Full Screen */}
       {showExitPasswordModal && (
         <div
+          data-no-fullscreen-enforce="true"
           onTouchEnd={handleCancelExitFullscreen}
           onPointerUp={handleCancelExitFullscreen}
           onClick={handleCancelExitFullscreen}
           className="fixed inset-0 z-[9999] flex items-center justify-center bg-zinc-950/95 backdrop-blur-md p-4 select-none animate-fadeIn"
         >
           <form
-            onTouchEnd={(e) => {
-              e.stopPropagation();
-              if (!isDocumentFullscreen()) {
-                enterBrowserFullscreenApi(true);
-              }
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              if (!isDocumentFullscreen()) {
-                enterBrowserFullscreenApi(true);
-              }
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!isDocumentFullscreen()) {
-                enterBrowserFullscreenApi(true);
-              }
-            }}
+            data-no-fullscreen-enforce="true"
+            onTouchEnd={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleConfirmExitFullscreenPassword}
             className="w-full max-w-sm bg-white border border-zinc-200 rounded-2xl p-6 shadow-2xl flex flex-col items-center text-center text-zinc-900"
           >
@@ -809,16 +893,19 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
             <input
               ref={passwordInputRef}
               type="password"
+              data-no-fullscreen-enforce="true"
               value={exitPasswordInput}
               onTouchEnd={(e) => {
                 e.stopPropagation();
                 pendingStayFullscreenRef.current = false;
-                if (!isDocumentFullscreen()) {
-                  enterBrowserFullscreenApi(true);
-                  window.setTimeout(() => {
-                    passwordInputRef.current?.focus();
-                  }, 250);
-                }
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                pendingStayFullscreenRef.current = false;
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                pendingStayFullscreenRef.current = false;
               }}
               onChange={(e) => {
                 const val = e.target.value;
@@ -826,6 +913,8 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
                 setExitPasswordError(false);
                 if (isExitPasswordValid(val)) {
                   pendingStayFullscreenRef.current = false;
+                  showExitPasswordModalRef.current = false;
+                  blurActiveEditableElement();
                   soundEffects.playSuccessChime();
                   setShowExitPasswordModal(false);
                   setExitPasswordInput('');
@@ -836,7 +925,6 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
                 }
               }}
               placeholder="Enter password..."
-              autoFocus
               autoComplete="off"
               className="w-full h-11 px-4 bg-zinc-50 border border-zinc-200 focus:border-zinc-900 focus:outline-none rounded-xl text-center tracking-widest text-base font-mono text-zinc-900 placeholder:text-zinc-400 placeholder:tracking-normal placeholder:text-xs mb-4"
             />
@@ -851,6 +939,7 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
             <div className="w-full flex gap-2 mb-1">
               <button
                 type="button"
+                data-no-fullscreen-enforce="true"
                 onTouchEnd={handleCancelExitFullscreen}
                 onPointerUp={handleCancelExitFullscreen}
                 onClick={handleCancelExitFullscreen}
@@ -860,6 +949,7 @@ export const KioskNavBar: React.FC<KioskNavBarProps> = ({
               </button>
               <button
                 type="submit"
+                data-no-fullscreen-enforce="true"
                 className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs active:scale-98 transition cursor-pointer touch-manipulation"
               >
                 Unlock
