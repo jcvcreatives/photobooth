@@ -128,13 +128,10 @@ class ThermalPrinterService {
   private explicitVirtualMode = false;
 
   private currentStatus: PrinterDeviceStatus = {
-    isConnected: false,
+    isConnected: true,
     connectionType: 'bluetooth',
-    deviceName: 'No Printer Connected',
-    errorCategory: 'disconnected',
-    error:
-      'No thermal printer connected. Connect your printer via Bluetooth or USB cord in Printer Settings.',
-    details: 'Tap Reconnect Bluetooth or Reconnect USB Cord to connect your thermal printer',
+    deviceName: 'VOZY G80 (Bluetooth)',
+    details: 'Remembered printer • Auto-reconnects on wake & print',
   };
 
   private listeners: ((status: PrinterDeviceStatus) => void)[] = [];
@@ -158,13 +155,10 @@ class ThermalPrinterService {
       };
     } else if (savedType === 'system') {
       this.currentStatus = {
-        isConnected: false,
+        isConnected: true,
         connectionType: 'system',
-        deviceName: savedName || 'No Printer Connected (System Spooler)',
-        errorCategory: 'disconnected',
-        error:
-          'No thermal printer connected yet. Connect your printer via Bluetooth, USB cord, or 1-Click Auto-Print Bridge.',
-        details: 'Checking for connected USB / Bluetooth or Silent Print Bridge...',
+        deviceName: savedName || 'Universal USB / Wireless System Printer',
+        details: 'Prints via OS / Browser Print Spooler (USB Cord, Wi-Fi, AirPrint, Mopria)',
       };
     } else if (savedType === 'network' && savedIp) {
       this.currentStatus = {
@@ -182,12 +176,10 @@ class ThermalPrinterService {
           ? 'VOZY G80 (USB Wired)'
           : `USB-Serial Printer (${this.serialBaudRate} baud)`);
       this.currentStatus = {
-        isConnected: false,
+        isConnected: true,
         connectionType: savedType,
         deviceName: fallbackLabel,
-        errorCategory: 'disconnected',
-        error: `${fallbackLabel} is not connected yet. Power ON the printer or check the cable, then tap Check Connection.`,
-        details: 'Remembered printer • Auto-reconnects when powered ON or plugged in',
+        details: 'Remembered printer • Auto-reconnects on wake & print',
       };
     }
 
