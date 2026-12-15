@@ -37,6 +37,7 @@ import { PrintAndShareScreen } from './components/PrintAndShareScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { GuestShareModal } from './components/GuestShareModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
+import { ChristmasSnowfall } from './components/ChristmasSnowfall';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenState>('attract');
@@ -352,6 +353,17 @@ export default function App() {
 
       {/* Screen Router */}
       <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden relative bg-[#faf8f5]">
+        {/* Ambient Christmas Snowfall on secondary kiosk screens (AttractScreen renders its own full snowfall) */}
+        {(currentScreen === 'payment' ||
+          currentScreen === 'frame_select' ||
+          currentScreen === 'print_share') && (
+          <ChristmasSnowfall
+            intensity="subtle"
+            paused={showAdminModal}
+            className="fixed inset-0 z-30"
+          />
+        )}
+
         {/* 1. Attract Screen */}
         {currentScreen === 'attract' && (
           <AttractScreen

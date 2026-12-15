@@ -16,7 +16,7 @@ import {
   getActiveAttractThemeId,
   getAttractThemeById,
 } from '../services/attractThemes';
-import { ATENEO_FIESTA_2026_DATA_URL } from '../services/ateneoFiestaArt';
+import { ChristmasSnowfall } from './ChristmasSnowfall';
 
 interface AttractScreenProps {
   config: RemoteKioskConfig;
@@ -910,6 +910,13 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
         opacityClass={theme.floatingOpacityClass}
       />
 
+      {/* Festive Christmas Season Falling Snow Overlay */}
+      <ChristmasSnowfall
+        intensity="full"
+        paused={isSavingModeActive}
+        className="absolute inset-0 z-25"
+      />
+
       {/* Hero Visual Area: Occasion Envelope with Fan-out Photostrips */}
       <div className="my-auto z-10 flex flex-col items-center text-center max-w-md w-full py-2">
         {/* Title branding lockup (4 rapid taps unlocks to minimize & opens Admin) */}
@@ -936,13 +943,6 @@ export const AttractScreen: React.FC<AttractScreenProps> = ({
                   <img
                     src={resolveStickerAssetUrl(theme.heroTopPhotoUrl)}
                     alt={theme.heroTopPhotoAlt || theme.heroTitle}
-                    onError={(e) => {
-                      const img = e.currentTarget;
-                      if (!img.dataset.fallback) {
-                        img.dataset.fallback = '1';
-                        img.src = ATENEO_FIESTA_2026_DATA_URL;
-                      }
-                    }}
                     className="w-full h-full object-cover rounded-xl sm:rounded-2xl select-none pointer-events-none"
                   />
 
